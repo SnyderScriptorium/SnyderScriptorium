@@ -121,6 +121,7 @@
         '<div class="store-cart-info">' +
           '<h2>' + esc(it.title) + '</h2>' +
           '<div class="store-cart-meta">' + money(it.price_cents) + ' each &times; ' + it.qty + '</div>' +
+          (it.backorder ? '<div class="store-cart-meta">Backorder — ships when restocked</div>' : '') +
         '</div>' +
         '<div class="store-cart-line-total">' + money(it.line_total_cents) + '</div>' +
         '<button class="store-cart-remove" type="button" data-id="' + it.id + '">Remove</button>';
