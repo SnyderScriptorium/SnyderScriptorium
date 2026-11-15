@@ -49,6 +49,11 @@
           <label>Cover Image URL <span class="note">(optional — paste a link instead of uploading)</span></label><input id="storeCover" type="url" placeholder="https://...">
           <div class="two"><div><label>Section</label><select id="storeCategory"><option>Antique</option><option selected>Vintage</option><option>Used</option><option>New</option></select></div><div><label>Genre <span class="note">(used under New — e.g. Mystery)</span></label><input id="storeGenre" type="text" list="storeGenreList" placeholder="e.g. Mystery"><datalist id="storeGenreList"></datalist></div></div>
           <label>Status</label><select id="storeStatus"><option value="draft">Draft</option><option value="active">Active — show on the store</option><option value="archived">Archived</option></select>
+          <div class="two"><div><label>Sale Type</label><select id="storeSaleType"><option value="one_time">One-time — leaves the store when sold out</option><option value="repeat">Repeat seller — stays listed as backorder</option></select></div><div><label>Condition</label><select id="storeCondition"><option value="used" selected>Used</option><option value="new">New</option></select></div></div>
+          <div class="two"><div><label>Publisher</label><input id="storePublisher" type="text"></div><div><label>Publication Year</label><input id="storePubYear" type="text" inputmode="numeric"></div></div>
+          <label>Edition</label><input id="storeEdition" type="text">
+          <label>Condition Notes</label><textarea id="storeConditionNotes" style="min-height:60px"></textarea>
+          <label>Notes <span class="note">(private — never shown to customers)</span></label><textarea id="storeNotes" style="min-height:60px"></textarea>
           <div class="actions"><button type="button" id="storeSaveButton">Add Book</button><button type="button" class="light" id="storeClearButton">Clear</button></div>
         </div>
         </div>
@@ -116,8 +121,8 @@
     document.getElementById('storeDigestSend').addEventListener('click',sendDigest);
     try{const _st=localStorage.getItem('storeAdminTab');if(_st==='email')setStoreTab('email');}catch(_){}
     // Autosave form draft on every input so refreshes don't lose work
-    ['storeTitle','storeAuthor','storeDescription','storePrice','storeIsbn','storeCover','storeGenre','storeStock'].forEach(id=>{const el=document.getElementById(id);if(el)el.addEventListener('input',saveFormDraft);});
-    ['storeFormat','storeCategory','storeStatus'].forEach(id=>{const el=document.getElementById(id);if(el)el.addEventListener('change',saveFormDraft);});
+    ['storeTitle','storeAuthor','storeDescription','storePrice','storeIsbn','storeCover','storeGenre','storeStock','storePublisher','storePubYear','storeEdition','storeConditionNotes','storeNotes'].forEach(id=>{const el=document.getElementById(id);if(el)el.addEventListener('input',saveFormDraft);});
+    ['storeFormat','storeCategory','storeStatus','storeSaleType','storeCondition'].forEach(id=>{const el=document.getElementById(id);if(el)el.addEventListener('change',saveFormDraft);});
     if(restoreFormDraft()&&window.showStatus)window.showStatus('Restored your unsaved book entry.');
   }
   const FORM_KEY='scriptorium_store_form_draft';
@@ -125,8 +130,8 @@
     if(editingId)return; // don't autosave when editing existing book
     try{
       const d={};
-      ['storeTitle','storeAuthor','storeDescription','storePrice','storeIsbn','storeCover','storeGenre'].forEach(id=>{const el=document.getElementById(id);if(el)d[id]=el.value;});
-      ['storeFormat','storeCategory','storeStatus'].forEach(id=>{const el=document.getElementById(id);if(el)d[id]=el.value;});
+      ['storeTitle','storeAuthor','storeDescription','storePrice','storeIsbn','storeCover','storeGenre','storePublisher','storePubYear','storeEdition','storeConditionNotes','storeNotes'].forEach(id=>{const el=document.getElementById(id);if(el)d[id]=el.value;});
+      ['storeFormat','storeCategory','storeStatus','storeSaleType','storeCondition'].forEach(id=>{const el=document.getElementById(id);if(el)d[id]=el.value;});
       const sq=document.getElementById('storeStock');if(sq)d['storeStock']=sq.value;
       localStorage.setItem(FORM_KEY,JSON.stringify(d));
     }catch(e){}
@@ -160,6 +165,13 @@
     document.getElementById('storeGenre').value='';
     document.getElementById('storeFormat').value='Paperback';
     document.getElementById('storeStatus').value='draft';
+    document.getElementById('storeSaleType').value='one_time';
+    document.getElementById('storeCondition').value='used';
+    document.getElementById('storePublisher').value='';
+    document.getElementById('storePubYear').value='';
+    document.getElementById('storeEdition').value='';
+    document.getElementById('storeConditionNotes').value='';
+    document.getElementById('storeNotes').value='';
   }
   function fill(p){
     editingId=p.id;
@@ -201,6 +213,13 @@
     catSel.value=cat;
     document.getElementById('storeGenre').value=p.genre||'';
     document.getElementById('storeStatus').value=p.status||'draft';
+    document.getElementById('storeSaleType').value=p.sale_type||'one_time';
+    document.getElementById('storeCondition').value=p.condition||'used';
+    document.getElementById('storePublisher').value=p.publisher||'';
+    document.getElementById('storePubYear').value=p.publication_year||'';
+    document.getElementById('storeEdition').value=p.edition||'';
+    document.getElementById('storeConditionNotes').value=p.condition_notes||'';
+    document.getElementById('storeNotes').value=p.notes||'';
     document.getElementById('storeTitle').focus();
   }
   function pillButton(label,active){
@@ -410,6 +429,13 @@
       fd.append('category',document.getElementById('storeCategory').value.trim()||'Vintage');
       fd.append('genre',document.getElementById('storeGenre').value.trim());
       fd.append('status',document.getElementById('storeStatus').value);
+      fd.append('sale_type',document.getElementById('storeSaleType').value);
+      fd.append('condition',document.getElementById('storeCondition').value);
+      fd.append('publisher',document.getElementById('storePublisher').value.trim());
+      fd.append('publication_year',document.getElementById('storePubYear').value.trim());
+      fd.append('edition',document.getElementById('storeEdition').value.trim());
+      fd.append('condition_notes',document.getElementById('storeConditionNotes').value.trim());
+      fd.append('notes',document.getElementById('storeNotes').value.trim());
       const f=document.getElementById('storePhoto').files[0];if(f)fd.append('photo',await fileToUpload(f));
       for(const g of [...document.getElementById('storePhotos').files])fd.append('photos',await fileToUpload(g));
       const wasEditing=!!editingId;

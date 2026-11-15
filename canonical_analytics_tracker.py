@@ -1,9 +1,16 @@
 import hashlib
 import re
+import sys
 import uuid
 from flask import request, session, g
 from analytics_common import classify_path, traffic_source_label, is_spam_referrer
 from database import get_db
+
+
+def _log_tracker_failure(where, exc):
+    """Analytics must never break pages (hence the try/except: pass), but
+    a silently-broken tracker is invisible — log it so Render logs show it."""
+    print("[analytics-tracker] %s failed: %s" % (where, exc), file=sys.stderr, flush=True)
 
 PUBLIC_CATEGORIES = {
     'curations': 'Book Curations',
@@ -59,6 +66,7 @@ def _classify(path):
     """Classify a path via analytics_common, with a lazy store-slug lookup."""
     store_slug_to_id = None
     if (path or '').startswith('/store/book/'):
+        conn = None
         try:
             conn = get_db()
             rows = conn.execute('SELECT slug, id FROM store_products').fetchall()
@@ -69,9 +77,16 @@ def _classify(path):
                 except (TypeError, KeyError):
                     slug, pid = row[0], row[1]
                 store_slug_to_id[slug] = pid
-            conn.close()
         except Exception:
             store_slug_to_id = None
+        finally:
+            # The old code closed only on success: an execute() failure
+            # leaked the connection.
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
     return classify_path(path, store_slug_to_id)
 
 
@@ -86,6 +101,13 @@ def _is_trackable_page(path):
 
 
 def register(app):
+    # Idempotent: wsgi import-time boot and gunicorn post_worker_init run
+    # the same registration sequence on the same app object. Re-registering
+    # would stack duplicate before/after_request handlers and double-count
+    # every page view. Same guard pattern as member_auth_guard.
+    if getattr(app, "_canonical_analytics_registered", False):
+        return
+
     @app.before_request
     def canonical_analytics_tracker():
         path = request.path
@@ -130,8 +152,10 @@ def register(app):
                 (path, page_type, content_id, category, visitor_key, referrer, _source(referrer, utm_source)),
             )
             conn.commit()
-        except Exception:
-            pass
+        except Exception as exc:
+            # Analytics must never break the page — but log it so a
+            # silently-broken tracker is visible in Render logs.
+            _log_tracker_failure("page_view insert for %s" % path, exc)
         finally:
             if conn:
                 try:
@@ -191,16 +215,18 @@ def register(app):
                     (path, page_type, content_id, category, visitor_key, referrer, _source(referrer, utm_source), 1, member_id, access_result),
                 )
                 conn.commit()
-            except Exception:
-                pass
+            except Exception as exc:
+                # Analytics must never break the page — but log it so a
+                # silently-broken tracker is visible in Render logs.
+                _log_tracker_failure("member-read insert for %s" % path, exc)
             finally:
                 if conn:
                     try:
                         conn.close()
                     except Exception:
                         pass
-        except Exception:
-            pass
+        except Exception as exc:
+            _log_tracker_failure("member-read tracking for %s" % request.path, exc)
         return response
 
     @app.after_request
@@ -211,3 +237,5 @@ def register(app):
                 httponly=True, samesite='Lax', secure=True
             )
         return response
+
+    app._canonical_analytics_registered = True

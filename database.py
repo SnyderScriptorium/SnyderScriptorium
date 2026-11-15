@@ -47,6 +47,18 @@ class PostgresCursor:
 
 
 class PostgresConnection:
+    """Thin psycopg adapter: ONE mechanical rule — translate ``?`` placeholders
+    to psycopg's ``%s`` (and escape literal ``%``).
+
+    It deliberately does NOT rewrite SQL for id handling. The old version
+    appended ``RETURNING id`` to INSERTs into a hardcoded table list; that
+    list failed twice the same way (pending_signups, Nov 6; store_images —
+    ``"%d" % None`` → TypeError → 500 on every DB-backed image save) because
+    the contract "this INSERT's id is needed" lived far from the call site
+    and was invisible to the author of a new INSERT. Id retrieval is now
+    explicit at the call site via :func:`insert_and_get_id`.
+    """
+
     def __init__(self, connection):
         self._connection = connection
 
@@ -77,24 +89,9 @@ class PostgresConnection:
             return PostgresCursor(cursor)
 
         translated = self._translate(sql)
-        wants_id = (
-            upper.startswith("INSERT INTO")
-            and any(f"INSERT INTO {table}" in upper for table in (
-                "DRAFTS", "PUBLISHED_POSTS", "MANUSCRIPT_BOOKS", "MANUSCRIPT_CHAPTERS", "MEMBERS", "SUBSCRIPTIONS", "FIND_US_EVENTS", "STORE_PRODUCTS",
-                "STORE_ORDERS", "STORE_IMAGES", "PENDING_SIGNUPS", "SITE_SYNC_TOKENS",
-            ))
-            and "RETURNING" not in upper
-        )
-        if wants_id:
-            translated = translated.rstrip().rstrip(";") + " RETURNING id"
-
         cursor = self._connection.cursor()
         cursor.execute(translated, params)
-        result = PostgresCursor(cursor)
-        if wants_id:
-            row = cursor.fetchone()
-            result._lastrowid = row["id"] if row else None
-        return result
+        return PostgresCursor(cursor)
 
     def commit(self):
         self._connection.commit()
@@ -127,6 +124,53 @@ def get_db():
     conn.execute("SET TIME ZONE 'UTC'")
     conn.execute("SET statement_timeout = '30s'")
     return PostgresConnection(conn)
+
+
+def insert_and_get_id(conn, sql, params=()):
+    """Insert one row and return its ``id`` — THE one core id mechanism.
+
+    Every call site that needs the new row's id uses this instead of reading
+    ``cursor.lastrowid`` (which is ``None`` on Postgres unless the INSERT
+    carries ``RETURNING id``). On Postgres the helper appends ``RETURNING id``
+    to the statement and fetches it; on SQLite it returns ``lastrowid``.
+    Returns ``None`` when the INSERT inserted no row (e.g. ``ON CONFLICT DO
+    NOTHING`` matched) — callers that cannot proceed with ``None`` must
+    handle that explicitly instead of passing it on as a foreign key.
+    """
+    if using_postgres():
+        statement = sql.rstrip().rstrip(";")
+        if "RETURNING" not in statement.upper():
+            statement += " RETURNING id"
+        cur = conn.execute(statement, params)
+        row = cur.fetchone()
+        return row["id"] if row else None
+    cur = conn.execute(sql, params)
+    return cur.lastrowid
+
+
+def db_transaction(conn):
+    """Context manager: commit on success, roll back on any failure.
+
+    Postgres aborts the whole transaction on the first failed statement, so
+    a caught error must never leave the connection in an aborted state for
+    the next statement to trip over. Use this for every multi-statement
+    flow; never swallow a DB error and keep using the same connection.
+    """
+    from contextlib import contextmanager
+
+    @contextmanager
+    def _transaction(connection):
+        try:
+            yield connection
+            connection.commit()
+        except Exception:
+            try:
+                connection.rollback()
+            except Exception:
+                pass
+            raise
+
+    return _transaction(conn)
 
 
 def _normalize_legacy_data(conn):
@@ -190,32 +234,78 @@ def _repair_sequences(conn):
     that get misreported as other problems (e.g. 'slug already exists').
     This is a fast metadata-only repair: one query per table.
     SQLite (AUTOINCREMENT) manages this itself; skip it there.
+
+    CORE RULES (audit 2026-11-15 — the old version broke boot):
+    - The table list is DERIVED from information_schema (tables whose ``id``
+      column is backed by a sequence), never hardcoded. The old hardcoded
+      list included ``email_subscribers``, which has no ``id`` column at all:
+      its setval raised ``UndefinedColumn``, the per-table ``except: pass``
+      swallowed it, and the poisoned transaction then failed every later
+      statement — and ``init_db``'s final commit silently rolled back, so
+      NO schema shipped via init_db landed on live after 2026-10-16 while
+      the boot log claimed success.
+    - Each table runs inside its own SAVEPOINT, rolled back on failure, so
+      one bad table can never poison the others or the caller's transaction.
+    - Empty tables use the 3-argument setval so the first real row gets
+      id 1, not id 2.
+    - Best-effort: this must never raise and never prevent boot.
     """
     if not using_postgres():
         return
-    tables = [
-        "drafts", "published_posts", "manuscript_books", "manuscript_chapters",
-        "members", "subscriptions", "inbox_messages", "page_views",
-        "find_us_events", "store_products", "store_orders", "store_images",
-        "store_order_items", "email_subscribers",
-        "member_payments", "paypal_webhook_events", "pending_signups",
-    ]
+    try:
+        rows = conn.execute(
+            "SELECT table_name FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND column_name = 'id' "
+            "AND column_default LIKE '%nextval%' ORDER BY table_name"
+        ).fetchall()
+        tables = [row["table_name"] for row in rows]
+    except Exception:
+        return
     for table in tables:
         try:
-            conn.execute(
-                f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
-                f"COALESCE((SELECT MAX(id) FROM {table}), 1))"
-            )
+            conn.execute("SAVEPOINT repair_seq")
+            try:
+                conn.execute(
+                    "SELECT setval(pg_get_serial_sequence(%s, 'id'), "
+                    "COALESCE((SELECT MAX(id) FROM "
+                    + table + "), 1), "
+                    "(SELECT MAX(id) FROM " + table + ") IS NOT NULL)"
+                    , (table,),
+                )
+                conn.execute("RELEASE SAVEPOINT repair_seq")
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK TO SAVEPOINT repair_seq")
+                except Exception:
+                    pass
+                try:
+                    conn.execute("RELEASE SAVEPOINT repair_seq")
+                except Exception:
+                    pass
         except Exception:
-            # Table may not exist yet or have no serial sequence; not fatal.
+            # If even the savepoint itself fails, move on; never block boot.
             pass
     # Performance: index for the admin book-list view stats query.
     # Without this, every admin page load scans all page_views.
+    # Same savepoint discipline as the setvals: a failure here must not
+    # poison the caller's transaction.
     try:
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_page_views_store_book "
-            "ON page_views (page_type, category, content_id)"
-        )
+        conn.execute("SAVEPOINT repair_index")
+        try:
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_page_views_store_book "
+                "ON page_views (page_type, category, content_id)"
+            )
+            conn.execute("RELEASE SAVEPOINT repair_index")
+        except Exception:
+            try:
+                conn.execute("ROLLBACK TO SAVEPOINT repair_index")
+            except Exception:
+                pass
+            try:
+                conn.execute("RELEASE SAVEPOINT repair_index")
+            except Exception:
+                pass
     except Exception:
         pass
 
@@ -347,9 +437,32 @@ def init_db():
         _install_access_triggers(conn)
         # NOTE: no backfill here. Historical page_view classification runs via
         # scripts/backfill_page_views.py on demand -- never at worker boot.
+        # CORE RULE (audit 2026-11-15): schema DDL commits FIRST, and only
+        # then do the best-effort sequence repairs run. The old code ran the
+        # repairs inside the same transaction: one failed setval poisoned
+        # it, and psycopg3's commit() on an aborted transaction silently
+        # rolls back instead of raising — so init_db logged "schema check
+        # complete" while shipping zero DDL. A DDL failure here must now be
+        # loud: roll back and raise so the worker fails to boot visibly
+        # instead of serving a site whose schema never landed.
+        try:
+            conn.commit()
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            _log_phase("SCHEMA COMMIT FAILED — boot cannot proceed")
+            raise
         _log_phase("repairing sequences")
         _repair_sequences(conn)
-        conn.commit()
+        try:
+            conn.commit()
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
     finally:
         conn.close()
     _log_phase(f"schema check complete in {time.monotonic() - start:.2f}s")

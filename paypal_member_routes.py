@@ -1,5 +1,6 @@
 import os
 import logging
+import time
 from datetime import datetime, timezone
 
 from flask import Blueprint, current_app, jsonify, redirect, request, session
@@ -22,6 +23,15 @@ from paypal_subscriptions import get_subscription, paypal_request, verify_webhoo
 
 paypal_member = Blueprint("paypal_member", __name__)
 logger = logging.getLogger(__name__)
+
+# Verified $1 plan ids, keyed by candidate plan id: plan id -> expiry
+# (monotonic seconds). A verified plan is re-checked against PayPal only
+# after the TTL expires, so signup / return / webhook no longer pay up
+# to 2 live plan GETs on every call. Failures are NOT cached: a plan
+# that fails verification is re-checked live on the next call, so a
+# transient PayPal outage can never strand buyers for an hour.
+_VERIFIED_PLAN_TTL_SECONDS = 3600
+_verified_plan_cache = {}
 
 
 def configured_plan_id(app=None):
@@ -114,6 +124,9 @@ def _verified_intro_plan_id():
         if not plan_id or plan_id in seen:
             continue
         seen.add(plan_id)
+        cached_until = _verified_plan_cache.get(plan_id)
+        if cached_until is not None and cached_until > time.monotonic():
+            return plan_id
         try:
             plan = paypal_request("GET", f"/v1/billing/plans/{plan_id}")
         except Exception:
@@ -137,6 +150,7 @@ def _verified_intro_plan_id():
         if not price_ok:
             logger.warning("Intro plan %s does not bill $1.00 USD monthly; refusing.", plan_id)
             continue
+        _verified_plan_cache[plan_id] = time.monotonic() + _VERIFIED_PLAN_TTL_SECONDS
         return plan_id
     return None
 
@@ -245,6 +259,12 @@ def membership_return():
         try:
             member_id = try_activate_pending(pending["id"], plan_id, subscription=subscription)
         except PendingActivationError:
+            logger.exception("Could not activate pending signup after PayPal return")
+            return redirect("/kwsnyderwriting/membership?error=verify_failed")
+        except Exception:
+            # A DB error here (e.g. a concurrent activation racing this
+            # return) must land the buyer on the membership page with
+            # an error, not a bare 500.
             logger.exception("Could not activate pending signup after PayPal return")
             return redirect("/kwsnyderwriting/membership?error=verify_failed")
         if member_id:
@@ -645,6 +665,12 @@ def paypal_webhook():
 
 
 def register_paypal_member(app):
+    # Idempotency guard (same pattern as member_auth_guard): boot runs the
+    # registration sequence twice (wsgi import + gunicorn post_worker_init).
+    # Without it the second call repeats the live plan-verification GET.
+    if getattr(app, "_paypal_member_registered", False):
+        return
+    app._paypal_member_registered = True
     if "paypal_member.attach_subscription" not in app.view_functions:
         app.register_blueprint(paypal_member)
     client_id = os.environ.get("PAYPAL_CLIENT_ID", "").strip()

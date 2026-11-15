@@ -9,7 +9,7 @@ from xml.sax.saxutils import escape as xml_escape
 import requests
 from flask import Blueprint, jsonify, make_response, redirect, render_template, request, session, url_for, abort
 
-from database import get_db, using_postgres, IntegrityError
+from database import get_db, using_postgres, IntegrityError, insert_and_get_id, db_transaction
 
 store_bp = Blueprint("store", __name__)
 _store_request_schema_ready = False
@@ -244,6 +244,10 @@ def product_payload(data):
     # non-empty legacy value untouched; default blanks to Antique.
     section = canonical_section(raw_section) or raw_section or "Antique"
 
+    condition = str(data.get("condition", "new") or "new").strip().lower()
+    if condition not in ALLOWED_CONDITIONS:
+        raise ValueError("Invalid condition.")
+
     try:
         stock_quantity = int(str(data.get("stock_quantity", "1") or "1").strip())
     except (TypeError, ValueError):
@@ -266,7 +270,7 @@ def product_payload(data):
         "fulfillment_source": str(data.get("fulfillment_source", "In-house")).strip() or "In-house",
         "fulfillment_method": str(data.get("fulfillment_method", "Direct to Home")).strip() or "Direct to Home",
         "availability_status": str(data.get("availability_status", "automatic")).strip() or "automatic",
-        "condition": "used",
+        "condition": condition,
         "is_new_release": 0,
         "is_kw_snyder": 0,
         "stock_quantity": stock_quantity,
@@ -316,11 +320,14 @@ def store_image_data(conn, data, mime):
 
     Returns the public /store/image/<id> URL.
     """
-    cur = conn.execute(
+    image_id = insert_and_get_id(
+        conn,
         "INSERT INTO store_images(data, mime, date_created) VALUES (?, ?, ?)",
         (bytes(data), mime, now_string()),
     )
-    return "/store/image/%d" % cur.lastrowid
+    if image_id is None:
+        raise ValueError("Could not save the image.")
+    return "/store/image/%d" % image_id
 
 
 def save_product_photo(conn, storage):
@@ -379,11 +386,21 @@ def _migrate_local_store_images(conn, limit=50):
         targets = []
         for table, column in (("store_products", "cover_image_url"),
                               ("store_product_images", "image_url")):
+            # Table/column names come from the hardcoded tuples above; the
+            # LIKE pattern is a bound parameter, never %-formatted into SQL.
             rows = conn.execute(
-                "SELECT id, %s AS url FROM %s WHERE %s LIKE '/static/store_images/%%%%'" % (column, table, column)
+                "SELECT id, %s AS url FROM %s WHERE %s LIKE ?" % (column, table, column),
+                ("/static/store_images/%",),
             ).fetchall()
             targets.extend((table, column, r["id"], r["url"]) for r in rows)
     except Exception:
+        # A failed SELECT leaves a Postgres transaction aborted; roll back
+        # so the seed-category INSERTs + commit that follow in
+        # ensure_store_tables can still run on this connection.
+        try:
+            conn.rollback()
+        except Exception:
+            pass
         return 0
     for table, column, row_id, url in targets:
         if migrated >= limit:
@@ -463,22 +480,32 @@ def add_gallery_photos(conn, product_id, slug):
         except ValueError as exc:
             warnings.append(str(exc))
             continue
-        if using_postgres():
-            # Older imports can leave the BIGSERIAL sequence behind the actual
-            # highest image id. Repair it immediately before the insert so a
-            # new book can never fail with a duplicate store_product_images id.
+        try:
+            if using_postgres():
+                # Older imports can leave the BIGSERIAL sequence behind the actual
+                # highest image id. Repair it immediately before the insert so a
+                # new book can never fail with a duplicate store_product_images id.
+                conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext('snyderscriptorium_store_product_images_sequence'))"
+                )
+                conn.execute(
+                    "SELECT setval(pg_get_serial_sequence('store_product_images', 'id'), "
+                    "COALESCE((SELECT MAX(id) FROM store_product_images), 0), "
+                    "CASE WHEN COALESCE((SELECT MAX(id) FROM store_product_images), 0) > 0 THEN true ELSE false END)"
+                )
             conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtext('snyderscriptorium_store_product_images_sequence'))"
+                "INSERT INTO store_product_images(product_id, image_url, position, date_created) VALUES (?, ?, ?, ?)",
+                (product_id, url, position, now_string()),
             )
-            conn.execute(
-                "SELECT setval(pg_get_serial_sequence('store_product_images', 'id'), "
-                "COALESCE((SELECT MAX(id) FROM store_product_images), 0), "
-                "CASE WHEN COALESCE((SELECT MAX(id) FROM store_product_images), 0) > 0 THEN true ELSE false END)"
-            )
-        conn.execute(
-            "INSERT INTO store_product_images(product_id, image_url, position, date_created) VALUES (?, ?, ?, ?)",
-            (product_id, url, position, now_string()),
-        )
+        except Exception:
+            # A failed setval/INSERT aborts the whole Postgres transaction;
+            # roll back so the caller's connection is usable again instead
+            # of poisoning the admin create/update flow.
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            raise
         position += 1
     return warnings
 
@@ -1050,11 +1077,17 @@ def admin_create_product():
             counter += 1
         product["slug"] = slug
         timestamp = now_string()
-        cursor = conn.execute(
+        new_id = insert_and_get_id(
+            conn,
             f"INSERT INTO store_products({PRODUCT_COLUMNS}) VALUES ({', '.join(['?'] * 27)})",
             _product_values(product) + (timestamp, timestamp),
         )
-        new_id = cursor.lastrowid
+        if new_id is None:
+            # No row was inserted — never attach photos/gallery rows to a
+            # NULL product id; fail the save instead.
+            conn.rollback()
+            conn.close()
+            return jsonify({"error": "Could not save the book due to a database error. Please try again."}), 500
         photo_warning = None
         photo = _request_photo()
         if photo:
@@ -1435,17 +1468,19 @@ def paypal_start_checkout():
     ship_cents = shipping_cents(1, _get_promo_code())
     total_cents = price_cents + ship_cents
     now = now_string()
-    cursor = conn.execute(
-        "INSERT INTO store_orders (customer_name, customer_email, total_cents, payment_status, order_status, provider, provider_order_id, date_created, date_updated)"
-        " VALUES (?, ?, ?, 'unpaid', 'pending', 'paypal', '', ?, ?)",
-        ("", "", total_cents, now, now),
-    )
-    local_order_id = cursor.lastrowid
-    conn.execute(
-        "INSERT INTO store_order_items (order_id, product_id, quantity, unit_price_cents) VALUES (?, ?, 1, ?)",
-        (local_order_id, product_id, price_cents),
-    )
-    conn.commit()
+    with db_transaction(conn):
+        local_order_id = insert_and_get_id(
+            conn,
+            "INSERT INTO store_orders (customer_name, customer_email, total_cents, payment_status, order_status, provider, provider_order_id, date_created, date_updated)"
+            " VALUES (?, ?, ?, 'unpaid', 'pending', 'paypal', '', ?, ?)",
+            ("", "", total_cents, now, now),
+        )
+        if local_order_id is None:
+            raise ValueError("Could not create the order.")
+        conn.execute(
+            "INSERT INTO store_order_items (order_id, product_id, quantity, unit_price_cents) VALUES (?, ?, 1, ?)",
+            (local_order_id, product_id, price_cents),
+        )
     base = request.host_url.rstrip("/")
     try:
         resp = paypal_request("POST", "/v2/checkout/orders", {
@@ -1617,14 +1652,21 @@ def _send_order_notification(conn, local_order_id):
         return False
 
 
-def _notify_inbox_order(conn, local_order_id):
+def _notify_inbox_order(local_order_id):
     """Drop a 'new order' message into the admin inbox when an order is captured.
 
     Credential-free companion to the email packing slip: the admin inbox's
     unread badge fires the moment this lands, no SMTP setup needed.
     Never raises: a notification failure must not break checkout.
+
+    Runs on its OWN fresh connection: it is called after the paid-order
+    commit, and a failure on the shared order connection would poison it
+    and make the return handler's next SELECT die — telling the buyer
+    their payment failed when PayPal already captured it.
     """
+    conn = None
     try:
+        conn = get_db()
         row = conn.execute("SELECT * FROM store_orders WHERE id = ?", (local_order_id,)).fetchone()
         if not row:
             return False
@@ -1669,6 +1711,9 @@ def _notify_inbox_order(conn, local_order_id):
     except Exception as exc:
         print("[store] inbox order notification failed: %r" % (exc,), flush=True)
         return False
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 def _capture_paypal_order(conn, local_order_id, paypal_order_id):
@@ -1778,7 +1823,7 @@ def _capture_paypal_order(conn, local_order_id, paypal_order_id):
         # undo or break checkout.
         print("[store] order notification failed: %r" % (exc,), flush=True)
     try:
-        _notify_inbox_order(conn, local_order_id)
+        _notify_inbox_order(local_order_id)
     except Exception as exc:
         print("[store] inbox order notification failed: %r" % (exc,), flush=True)
     return True, None
@@ -2075,18 +2120,20 @@ def api_cart_checkout():
     ship_cents = shipping_cents(total_qty, _get_promo_code())
     total_cents = subtotal_cents + ship_cents
     now = now_string()
-    cursor = conn.execute(
-        "INSERT INTO store_orders (customer_name, customer_email, total_cents, payment_status, order_status, provider, provider_order_id, date_created, date_updated)"
-        " VALUES (?, ?, ?, 'unpaid', 'pending', 'paypal', '', ?, ?)",
-        ("", "", total_cents, now, now),
-    )
-    local_order_id = cursor.lastrowid
-    for line in lines:
-        conn.execute(
-            "INSERT INTO store_order_items (order_id, product_id, quantity, unit_price_cents) VALUES (?, ?, ?, ?)",
-            (local_order_id, line["id"], line["qty"], line["price_cents"]),
+    with db_transaction(conn):
+        local_order_id = insert_and_get_id(
+            conn,
+            "INSERT INTO store_orders (customer_name, customer_email, total_cents, payment_status, order_status, provider, provider_order_id, date_created, date_updated)"
+            " VALUES (?, ?, ?, 'unpaid', 'pending', 'paypal', '', ?, ?)",
+            ("", "", total_cents, now, now),
         )
-    conn.commit()
+        if local_order_id is None:
+            raise ValueError("Could not create the order.")
+        for line in lines:
+            conn.execute(
+                "INSERT INTO store_order_items (order_id, product_id, quantity, unit_price_cents) VALUES (?, ?, ?, ?)",
+                (local_order_id, line["id"], line["qty"], line["price_cents"]),
+            )
     if len(lines) == 1:
         description = lines[0]["title"]
     else:
