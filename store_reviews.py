@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from flask import Blueprint, jsonify, render_template, request
 
 from app import require_admin
-from database import get_db, using_postgres
+from database import get_db, using_postgres, IntegrityError, db_transaction
 
 reviews_bp = Blueprint("reviews", __name__)
 
@@ -194,16 +194,42 @@ def submit_review(token):
         if existing:
             return jsonify({"error": "A review has already been left for this order."}), 400
         now = _now()
-        conn.execute(
-            "INSERT INTO store_reviews(order_id, customer_name, rating, title, body, status, date_created, date_updated) "
-            "VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)",
-            (order["id"], name or order.get("customer_name") or "A reader",
-             rating, title, body, now, now),
-        )
-        conn.execute(
-            "UPDATE store_review_tokens SET used = 1 WHERE token = ?", (token,)
-        )
-        conn.commit()
+        try:
+            conn.execute(
+                "INSERT INTO store_reviews(order_id, customer_name, rating, title, body, status, date_created, date_updated) "
+                "VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)",
+                (order["id"], name or order.get("customer_name") or "A reader",
+                 rating, title, body, now, now),
+            )
+            conn.execute(
+                "UPDATE store_review_tokens SET used = 1 WHERE token = ?", (token,)
+            )
+            conn.commit()
+        except IntegrityError:
+            # Double-submit race: the pre-check above passed in both
+            # requests and the second INSERT hit the UNIQUE(order_id)
+            # constraint. Roll back and return the review that won
+            # instead of a 500.
+            conn.rollback()
+            row = conn.execute(
+                "SELECT id, customer_name, rating, title, body, status, date_created "
+                "FROM store_reviews WHERE order_id = ?", (order["id"],)
+            ).fetchone()
+            if row:
+                recorded = dict(row)
+                return jsonify({
+                    "message": "Thank you! Your review was received and will appear once approved.",
+                    "review": {
+                        "id": recorded["id"],
+                        "name": recorded["customer_name"],
+                        "rating": recorded["rating"],
+                        "title": recorded["title"],
+                        "body": recorded["body"],
+                        "status": recorded["status"],
+                        "date": recorded["date_created"],
+                    },
+                })
+            return jsonify({"error": "A review has already been left for this order."}), 400
     finally:
         conn.close()
     return jsonify({"message": "Thank you! Your review was received and will appear once approved."})
@@ -306,11 +332,19 @@ def admin_send_invites():
         for o in orders:
             order = dict(o)
             token = secrets.token_urlsafe(32)
-            conn.execute(
-                "INSERT INTO store_review_tokens(token, order_id, used, date_created) "
-                "VALUES (?, ?, 0, ?)",
-                (token, order["id"], _now()),
-            )
+            try:
+                # One transaction per invite: a bad INSERT rolls back only
+                # that invite instead of losing the whole batch at the
+                # single commit at the end.
+                with db_transaction(conn):
+                    conn.execute(
+                        "INSERT INTO store_review_tokens(token, order_id, used, date_created) "
+                        "VALUES (?, ?, 0, ?)",
+                        (token, order["id"], _now()),
+                    )
+            except IntegrityError:
+                skipped += 1
+                continue
             link = "https://www.snyderscriptorium.com/store/review/" + token
             buyer = (order.get("customer_name") or "reader").strip() or "reader"
             subject = "How was your book? Leave a review for Snyder Scriptorium"

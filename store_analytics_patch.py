@@ -127,7 +127,13 @@ analytics.report = patched_report
 @admin_required
 def api_store_analytics_fixed():
     period = request.args.get("period", "30d")
-    data = _store_data(period)
+    try:
+        data = _store_data(period)
+    except Exception:
+        # A store-query failure degrades to zeros, like patched_report()
+        # below — it must never 500 the Store endpoint.
+        data = {"store_views": 0, "store_unique_visitors": 0,
+                "store_daily": [], "store_books": [], "store_paths": []}
     try:
         base = _original_report(period, 1, 1, None)
         books_posted = base.get("store_books_posted", 0)
@@ -181,5 +187,12 @@ def admin_product_stats_fixed():
 
 if "api_store_analytics" in app.view_functions:
     app.view_functions["api_store_analytics"] = api_store_analytics_fixed
-if "admin_product_stats" in app.view_functions:
-    app.view_functions["admin_product_stats"] = admin_product_stats_fixed
+# admin_product_stats lives on the store blueprint, so its endpoint is
+# "store.admin_product_stats", not "admin_product_stats" — the old name
+# never matched and the swap silently never applied.
+if "store.admin_product_stats" in app.view_functions:
+    app.view_functions["store.admin_product_stats"] = admin_product_stats_fixed
+
+# FOLLOW-UP (not folded in this pass): fold this patch into
+# analytics_dashboard_v3.py so the dashboard owns the store section
+# outright instead of monkey-patching view functions at import time.

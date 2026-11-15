@@ -29,7 +29,7 @@ import logging
 from datetime import timedelta
 
 import paypal_subscriptions
-from database import get_db
+from database import IntegrityError, get_db, insert_and_get_id
 from member_payments import (
     find_verified_paypal_payments,
     fmt_utc,
@@ -140,17 +140,36 @@ def prepare_signup(email, password_hash):
         ).fetchone()
         old_sub = _row_dict(old).get("subscription_id") if old else None
         conn.execute("DELETE FROM pending_signups WHERE email = ?", (email,))
-        cur = conn.execute(
-            "INSERT INTO pending_signups(email, password_hash, subscription_id, created_at) "
-            "VALUES (?, ?, ?, ?)",
-            (email, password_hash, old_sub, fmt_utc(utcnow())),
-        )
-        pending_id = cur.lastrowid
+        try:
+            pending_id = insert_and_get_id(
+                conn,
+                "INSERT INTO pending_signups(email, password_hash, subscription_id, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (email, password_hash, old_sub, fmt_utc(utcnow())),
+            )
+        except IntegrityError:
+            # Duplicate-email race: another signup for this email landed
+            # between the DELETE and the INSERT. Roll back (the failed
+            # statement aborts the Postgres transaction) and continue
+            # with that signup's pending row instead of 500ing; if it
+            # is not visible yet, the email is taken either way.
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            try:
+                row = conn.execute(
+                    "SELECT id FROM pending_signups WHERE email = ?", (email,)
+                ).fetchone()
+            except Exception:
+                row = None
+            if row:
+                return _row_dict(row)["id"]
+            raise SignupEmailTaken(email)
         if not pending_id:
-            # PostgreSQL only reports lastrowid when the INSERT carries
-            # RETURNING id (see database.PostgresConnection). If that ever
-            # misses this table, look the row up by its unique email
-            # instead of sending the buyer back with no checkout started.
+            # insert_and_get_id returns None when the INSERT inserted no
+            # row. Look the row up by its unique email instead of
+            # sending the buyer back with no checkout started.
             row = conn.execute(
                 "SELECT id FROM pending_signups WHERE email = ?", (email,)
             ).fetchone()
@@ -310,12 +329,43 @@ def try_activate_pending(pending_id, plan_id, subscription=None):
     if member_id is None:
         conn = get_db()
         try:
-            cur = conn.execute(
-                "INSERT INTO members(email, password_hash, subscription_status, date_created) "
-                "VALUES (?, ?, 'pending_payment', ?)",
-                (pending["email"], pending["password_hash"], fmt_utc(utcnow())),
-            )
-            member_id = cur.lastrowid
+            try:
+                member_id = insert_and_get_id(
+                    conn,
+                    "INSERT INTO members(email, password_hash, subscription_status, date_created) "
+                    "VALUES (?, ?, 'pending_payment', ?)",
+                    (pending["email"], pending["password_hash"], fmt_utc(utcnow())),
+                )
+            except IntegrityError:
+                # Concurrent double-return: the other request created
+                # the member row for this email first. Roll back (the
+                # failed statement aborts the Postgres transaction) and
+                # adopt its row below instead of 500ing.
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                member_id = None
+            if member_id is None:
+                # Look the member up by email, like prepare_signup
+                # does for pending rows: never pass a None member_id
+                # into _save_pending_subscription (NOT NULL violation).
+                row = conn.execute(
+                    "SELECT m.id FROM members m JOIN subscriptions s ON s.member_id = m.id "
+                    "WHERE m.email = ? AND s.subscription_id = ? AND s.provider = 'paypal' "
+                    "ORDER BY m.id DESC LIMIT 1",
+                    (pending["email"], subscription_id),
+                ).fetchone()
+                if not row:
+                    # The other request may have inserted the member
+                    # but not saved its subscription row yet.
+                    row = conn.execute(
+                        "SELECT id FROM members WHERE email = ? ORDER BY id DESC LIMIT 1",
+                        (pending["email"],),
+                    ).fetchone()
+                member_id = _row_dict(row)["id"] if row else None
+            if member_id is None:
+                raise PendingActivationError("verify_failed")
             _save_pending_subscription(conn, member_id, subscription_id, "pending_payment", started, ends)
             conn.commit()
         except Exception:

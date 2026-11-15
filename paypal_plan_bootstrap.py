@@ -40,6 +40,12 @@ def ensure_paypal_plan(app):
     if not os.environ.get("PAYPAL_CLIENT_ID", "").strip() or not os.environ.get("PAYPAL_CLIENT_SECRET", "").strip():
         logger.warning("PayPal plan bootstrap skipped: credentials are incomplete.")
         return ""
+    # Idempotency guard (same pattern as member_auth_guard): boot runs the
+    # registration sequence twice (wsgi import + gunicorn post_worker_init),
+    # and a second run would repeat live PayPal calls and DB writes. The
+    # flag is set only on success — a failed or skipped run stays retryable.
+    if getattr(app, "_paypal_plan_bootstrapped", False):
+        return app.config.get("PAYPAL_PLAN_ID", "")
     logger.warning("PayPal bootstrap starting: credentials present, mode=%s",
                    os.environ.get("PAYPAL_MODE", "sandbox"))
 
@@ -66,6 +72,7 @@ def ensure_paypal_plan(app):
                     _save_site_value(conn, PLAN_DB_KEY, candidate)
                     conn.commit()
                     logger.warning("PayPal membership plan verified: plan_id=%s", candidate)
+                    app._paypal_plan_bootstrapped = True
                     return candidate
             except Exception:
                 logger.warning("Configured PayPal plan %s is unavailable; provisioning a replacement Sandbox plan.", candidate)
@@ -99,6 +106,7 @@ def ensure_paypal_plan(app):
         os.environ[PLAN_ENV] = plan_id
         app.config["PAYPAL_PLAN_ID"] = plan_id
         logger.warning("Created PayPal Sandbox membership plan: plan_id=%s product_id=%s", plan_id, product_id)
+        app._paypal_plan_bootstrapped = True
         return plan_id
     except Exception:
         conn.rollback()

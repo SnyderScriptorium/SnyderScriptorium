@@ -7,7 +7,7 @@ from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify, abort, g, Response, send_from_directory
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from database import get_db as database_get_db, init_db as database_init_db, using_postgres
+from database import get_db as database_get_db, init_db as database_init_db, insert_and_get_id, using_postgres
 from member_payments import get_member_access, parse_time, recheck_member_payments
 from pending_signups import (
     SignupEmailTaken,
@@ -36,6 +36,30 @@ app.config.update(
 ADMIN_AUTH_VERSION = "2026-08-16-1"
 
 
+@app.errorhandler(404)
+def handle_not_found(error):
+    # API callers get JSON (an HTML page would break .json() parsing);
+    # browser visits get a plain error page. No internals are leaked.
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "Not found."}), 404
+    return (
+        "<!doctype html><title>Page not found</title>"
+        "<h1>Page not found</h1><p>The page you asked for does not exist.</p>",
+        404,
+    )
+
+
+@app.errorhandler(500)
+def handle_server_error(error):
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "Something went wrong. Please try again later."}), 500
+    return (
+        "<!doctype html><title>Something went wrong</title>"
+        "<h1>Something went wrong</h1><p>Please try again later.</p>",
+        500,
+    )
+
+
 @app.template_filter('time12h')
 def time12h(value):
     """Convert 24h time string (e.g. '19:00') to 12h (e.g. '7:00 PM')."""
@@ -57,6 +81,18 @@ def get_db():
 
 def now_string():
     return datetime.now().strftime("%m/%d/%Y %I:%M %p")
+
+
+def _safe_int(value, default=0):
+    """Parse an int from untrusted input (query string / JSON body).
+
+    Returns ``default`` instead of raising on garbage like ``?page=abc``,
+    which used to 500 the request.
+    """
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
 
 
 def init_db():
@@ -106,6 +142,10 @@ def admin_required(view):
         if not require_admin():
             session.pop("admin_logged_in", None)
             session.pop("admin_auth_version", None)
+            # API routes get a 401 JSON, not a 302 to an HTML login page:
+            # admin JS calling .json() on the redirect body would fail.
+            if request.path.startswith("/api/"):
+                return jsonify({"error": "Admin session expired. Please log in again."}), 401
             return redirect(url_for("admin_login_page"))
         return view(*args, **kwargs)
     return wrapped
@@ -1046,9 +1086,8 @@ def create_draft():
     content = str(data.get("content", ""))
     date_created = str(data.get("date", "")).strip() or now_string()
     conn = get_db()
-    cur = conn.execute("INSERT INTO drafts(title, category, content, date_created) VALUES (?, ?, ?, ?)", (title, category, content, date_created))
+    draft_id = insert_and_get_id(conn, "INSERT INTO drafts(title, category, content, date_created) VALUES (?, ?, ?, ?)", (title, category, content, date_created))
     conn.commit()
-    draft_id = cur.lastrowid
     conn.close()
     return jsonify({"success": True, "id": draft_id}), 201
 
@@ -1094,8 +1133,8 @@ def delete_draft(draft_id):
 @app.route("/api/published", methods=["GET"])
 @admin_required
 def get_published():
-    page = max(1, int(request.args.get("page", 1)))
-    per_page = min(1000, max(1, int(request.args.get("per_page", 15))))
+    page = max(1, _safe_int(request.args.get("page", 1), 1))
+    per_page = min(1000, max(1, _safe_int(request.args.get("per_page", 15), 15)))
     offset = (page - 1) * per_page
     conn = get_db()
     total = conn.execute("SELECT COUNT(*) AS n FROM published_posts").fetchone()["n"]
@@ -1115,9 +1154,8 @@ def create_published():
     date_published = str(data.get("date", "")).strip() or now_string()
     access = "members" if category in {"kwsnyderwriting", "kw_short_stories", "kw_poems", "kw_vignettes"} else "public"
     conn = get_db()
-    cur = conn.execute("INSERT INTO published_posts(title, category, category_name, content, date_published, access_level) VALUES (?, ?, ?, ?, ?, ?)", (title, category, category_label(category), content, date_published, access))
+    post_id = insert_and_get_id(conn, "INSERT INTO published_posts(title, category, category_name, content, date_published, access_level) VALUES (?, ?, ?, ?, ?, ?)", (title, category, category_label(category), content, date_published, access))
     conn.commit()
-    post_id = cur.lastrowid
     conn.close()
     return jsonify({"success": True, "id": post_id}), 201
 
@@ -1218,9 +1256,8 @@ def create_manuscript():
     if not title:
         return jsonify({"error": "A title is required."}), 400
     conn = get_db()
-    cur = conn.execute("INSERT INTO manuscript_books(title, description, date_created, updated_at) VALUES (?, ?, ?, ?)", (title, description, now_string(), now_string()))
+    book_id = insert_and_get_id(conn, "INSERT INTO manuscript_books(title, description, date_created, updated_at) VALUES (?, ?, ?, ?)", (title, description, now_string(), now_string()))
     conn.commit()
-    book_id = cur.lastrowid
     conn.close()
     return jsonify({"success": True, "id": book_id}), 201
 
@@ -1271,7 +1308,7 @@ def delete_manuscript(book_id):
 @admin_required
 def create_chapter(book_id):
     data = request.get_json() or {}
-    chapter_number = int(data.get("chapter_number", 0))
+    chapter_number = _safe_int(data.get("chapter_number", 0), 0)
     title = str(data.get("title", "Untitled Chapter")).strip() or "Untitled Chapter"
     content = str(data.get("content", ""))
     published = 1 if data.get("published") else 0
@@ -1280,9 +1317,8 @@ def create_chapter(book_id):
     if not book:
         conn.close()
         return jsonify({"error": "Book not found"}), 404
-    cur = conn.execute("INSERT INTO manuscript_chapters(book_id, chapter_number, title, content, published, date_created, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", (book_id, chapter_number, title, content, published, now_string(), now_string()))
+    chapter_id = insert_and_get_id(conn, "INSERT INTO manuscript_chapters(book_id, chapter_number, title, content, published, date_created, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", (book_id, chapter_number, title, content, published, now_string(), now_string()))
     conn.commit()
-    chapter_id = cur.lastrowid
     conn.close()
     return jsonify({"success": True, "id": chapter_id}), 201
 
@@ -1307,7 +1343,7 @@ def update_chapter(book_id, chapter_id):
     if not row:
         conn.close()
         return jsonify({"error": "Chapter not found"}), 404
-    conn.execute("UPDATE manuscript_chapters SET chapter_number = ?, title = ?, content = ?, published = ?, updated_at = ? WHERE id = ? AND book_id = ?", (int(data.get("chapter_number", 0)), str(data.get("title", "Untitled Chapter")).strip() or "Untitled Chapter", str(data.get("content", "")), 1 if data.get("published") else 0, now_string(), chapter_id, book_id))
+    conn.execute("UPDATE manuscript_chapters SET chapter_number = ?, title = ?, content = ?, published = ?, updated_at = ? WHERE id = ? AND book_id = ?", (_safe_int(data.get("chapter_number", 0), 0), str(data.get("title", "Untitled Chapter")).strip() or "Untitled Chapter", str(data.get("content", "")), 1 if data.get("published") else 0, now_string(), chapter_id, book_id))
     conn.commit()
     conn.close()
     return jsonify({"success": True})
@@ -1343,12 +1379,19 @@ def _site_sync_token_row():
     if not token:
         return None
     token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-    conn = get_db()
+    # A DB failure here must not 500: the caller treats a None row as an
+    # invalid/revoked token and answers 401.
+    try:
+        conn = get_db()
+    except Exception:
+        return None
     try:
         row = conn.execute(
             "SELECT id, label, created_at, last_used_at, revoked FROM site_sync_tokens WHERE token_hash = ?",
             (token_hash,),
         ).fetchone()
+    except Exception:
+        return None
     finally:
         conn.close()
     if not row or row["revoked"]:
@@ -1393,12 +1436,12 @@ def mint_site_sync_token():
     token = secrets.token_urlsafe(32)
     token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
     conn = get_db()
-    cur = conn.execute(
+    token_id = insert_and_get_id(
+        conn,
         "INSERT INTO site_sync_tokens(token_hash, label, created_at, revoked) VALUES (?, ?, ?, 0)",
         (token_hash, label, now_string()),
     )
     conn.commit()
-    token_id = cur.lastrowid
     conn.close()
     # Plaintext is returned exactly once, here. It is never stored or logged.
     return jsonify({"success": True, "id": token_id, "label": label, "token": token}), 201
@@ -1412,8 +1455,11 @@ def revoke_site_sync_token(token_id):
         "UPDATE site_sync_tokens SET revoked = 1 WHERE id = ?", (token_id,)
     )
     conn.commit()
+    # Read rowcount BEFORE closing: on psycopg it is unreliable once the
+    # connection is closed.
+    revoked_rows = cur.rowcount
     conn.close()
-    if cur.rowcount == 0:
+    if revoked_rows == 0:
         return jsonify({"error": "Token not found."}), 404
     return jsonify({"success": True})
 
@@ -1456,12 +1502,12 @@ def site_sync_create_manuscript():
     if not title:
         return jsonify({"error": "A title is required."}), 400
     conn = get_db()
-    cur = conn.execute(
+    book_id = insert_and_get_id(
+        conn,
         "INSERT INTO manuscript_books(title, description, date_created, updated_at) VALUES (?, ?, ?, ?)",
         (title, description, now_string(), now_string()),
     )
     conn.commit()
-    book_id = cur.lastrowid
     conn.close()
     return jsonify({"success": True, "id": book_id}), 201
 

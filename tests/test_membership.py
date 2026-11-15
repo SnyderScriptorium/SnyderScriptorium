@@ -11,6 +11,7 @@ Exit code 0 = every scenario passed.
 import os
 import sys
 import tempfile
+from datetime import datetime, timedelta, timezone
 
 # --- Test database: throwaway SQLite file, never the real scriptorium.db ---
 TMP = tempfile.mkdtemp(prefix="snyder_member_tests_")
@@ -76,6 +77,14 @@ class FakePayPal:
         self.transactions = {}
         self.verify_ok = True
         self.cancelled = []
+
+    def reset(self):
+        """Per-test reset: a failing test must not leak PayPal state
+        (subscriptions, transactions, a flipped verify flag) into the next."""
+        self.subscriptions.clear()
+        self.transactions.clear()
+        self.verify_ok = True
+        self.cancelled.clear()
 
     def plan(self):
         return {
@@ -262,9 +271,12 @@ def seed_content():
 
 POST_ID, PUBLIC_ID, BOOK_ID, CHAPTER_ID = seed_content()
 
-# A paid interval covering "now" (tests run Nov 2026) and an expired one.
-PAID_START = "2026-11-01T00:00:00+00:00"
-PAID_END = "2026-12-01T00:00:00+00:00"
+# A paid interval covering "now": computed relative to today, never
+# hardcoded — the old fixed November 2026 dates were a time bomb: after
+# Dec 1, 2026 every access test failed even when the code was correct.
+_NOW = datetime.now(timezone.utc)
+PAID_START = (_NOW - timedelta(days=30)).isoformat()
+PAID_END = (_NOW + timedelta(days=30)).isoformat()
 OLD_START = "2026-09-01T00:00:00+00:00"
 OLD_END = "2026-10-01T00:00:00+00:00"
 
@@ -375,7 +387,7 @@ def t06_cancelled_with_time_left(client):
     check("t06 cancel ok", r.status_code == 200, "status=%s body=%s" % (r.status_code, r.get_data(as_text=True)))
     st = member_status(mid)
     check("t06 status cancelled", st["subscription_status"] == "cancelled", str(st))
-    check("t06 paid through kept", (st["paid_through_at"] or "").startswith("2026-12-01"), str(st))
+    check("t06 paid through kept", (st["paid_through_at"] or "").startswith(PAID_END[:10]), str(st))
     r = client.get("/kwsnyderwriting/post/%d" % POST_ID, headers=UA)
     check("t06 still reads", r.status_code == 200, "status=%s" % r.status_code)
 
@@ -748,12 +760,19 @@ def t19_postgres_sql_compatibility():
 
 
 def t26_postgres_returning_id():
-    """Postgres must RETURNING id for every INSERT whose lastrowid the
-    code reads. Live signup bug, Nov 6 2026: pending_signups was missing
-    from the list, so on Postgres the INSERT returned lastrowid None and
-    the buyer bounced back to the membership page instead of reaching
-    PayPal (silent failure -- no 500, no checkout)."""
-    from database import PostgresConnection
+    """Id retrieval is explicit at the call site (audit 2026-11-15).
+
+    The old contract was a hardcoded table list inside PostgresConnection
+    that appended ``RETURNING id`` at runtime. That list failed twice the
+    same way (pending_signups, Nov 6 2026; store_images — ``"%d" % None`` →
+    TypeError → 500 on every DB-backed image save), because the contract
+    lived far from the call site. The list is deleted: the wrapper now only
+    translates ``?`` → ``%s``, and every INSERT that needs its id goes
+    through ``database.insert_and_get_id``, which appends ``RETURNING id``
+    itself on Postgres and reads ``lastrowid`` on SQLite.
+    """
+    from database import PostgresConnection, insert_and_get_id
+    import database as _db
 
     class _StubCursor:
         def __init__(self):
@@ -780,13 +799,29 @@ def t26_postgres_returning_id():
         "pending_signups": "INSERT INTO pending_signups(email, password_hash, subscription_id, created_at) VALUES (?, ?, ?, ?)",
         "site_sync_tokens": "INSERT INTO site_sync_tokens(token_hash, label, created_at, revoked) VALUES (?, ?, ?, 0)",
         "members": "INSERT INTO members(email, password_hash, subscription_status, date_created) VALUES (?, ?, 'pending_payment', ?)",
+        "store_images": "INSERT INTO store_images(data, mime, date_created) VALUES (?, ?, ?)",
     }
-    for table, sql in cases.items():
+    orig_url = _db.DATABASE_URL
+    try:
+        # Simulate the Postgres path: the helper appends RETURNING id and
+        # returns the fetched id — including store_images, the table the
+        # old hardcoded list missed.
+        _db.DATABASE_URL = "postgresql://stub/stub"
+        for table, sql in cases.items():
+            stub = _StubConn()
+            pg = PostgresConnection(stub)
+            got = insert_and_get_id(pg, sql, ("a", "b", "c", "d"))
+            check("t26 RETURNING id: %s" % table, "RETURNING id" in (stub.cursor_obj.sql or ""), stub.cursor_obj.sql)
+            check("t26 insert id: %s" % table, got == 7, str(got))
+        # The wrapper itself no longer rewrites: a bare INSERT goes through
+        # with only placeholder translation and no RETURNING appended.
         stub = _StubConn()
         pg = PostgresConnection(stub)
-        cur = pg.execute(sql, ("a", "b", "c", "d"))
-        check("t26 RETURNING id: %s" % table, "RETURNING id" in (stub.cursor_obj.sql or ""), stub.cursor_obj.sql)
-        check("t26 lastrowid: %s" % table, cur.lastrowid == 7, str(cur.lastrowid))
+        pg.execute(cases["members"], ("a", "b", "c", "d"))
+        check("t26 no silent rewrite", "RETURNING" not in (stub.cursor_obj.sql or ""), stub.cursor_obj.sql)
+        check("t26 placeholders translated", "%s" in (stub.cursor_obj.sql or ""), stub.cursor_obj.sql)
+    finally:
+        _db.DATABASE_URL = orig_url
 
 
 def t27_signup_recovers_without_lastrowid(client):
@@ -868,6 +903,10 @@ def main():
     client = app.test_client()
     passed, failed = 0, []
     for fn in TESTS:
+        # Per-test reset: a failing test must not leak session state or
+        # FakePayPal state into the next one.
+        FAKE.reset()
+        clear_session(client)
         try:
             if fn in (t19_postgres_sql_compatibility, t26_postgres_returning_id):
                 fn()
