@@ -1,5 +1,6 @@
 import hashlib
 import os
+import random
 import secrets
 from datetime import datetime, timedelta, timezone
 from functools import wraps
@@ -856,31 +857,70 @@ def _contact_rate_limited(ip):
     return False
 
 
+# Human check (2026-11-26): anyone using the contact form must prove they
+# are human. A simple arithmetic question — addition or subtraction of two
+# single-digit numbers — that a generic spam bot (which just fills
+# name/email/message and submits) cannot answer. The expected answer lives
+# in the Flask session (signed with app.secret_key); no external service,
+# API key, or env var is involved. The answer is consumed on each POST and
+# a fresh question is generated on every render, so a stale answer never
+# carries over.
+def _new_human_check():
+    a = random.randint(1, 9)
+    b = random.randint(1, 9)
+    if random.random() < 0.5:
+        question = "What is %d + %d?" % (a, b)
+        answer = a + b
+    else:
+        # Larger minus smaller, so the result is never negative.
+        hi, lo = max(a, b), min(a, b)
+        question = "What is %d - %d?" % (hi, lo)
+        answer = hi - lo
+    session["contact_human_answer"] = answer
+    return question
+
+
+def _render_contact(**kwargs):
+    """Render the contact form with a fresh human check question."""
+    kwargs["human_question"] = _new_human_check()
+    return render_template("contact.html", **kwargs)
+
+
 @app.route("/contact", methods=["GET", "POST"])
 def contact():
     if request.method == "POST":
-        # Honeypot: the hidden "website" field is invisible to humans; a bot
-        # that fills it gets a fake success and nothing is stored or sent.
-        if request.form.get("website", "").strip():
-            return render_template("contact.html", success="Your message has been sent. Thank you for reaching out.")
+        # Human check first: a bot that cannot solve it never reaches the
+        # other checks, and nothing is stored or sent on a failed answer.
+        try:
+            given = int(request.form.get("human_answer", "").strip())
+        except (TypeError, ValueError):
+            given = None
+        expected = session.pop("contact_human_answer", None)
         name = request.form.get("name", "").strip()
         email = request.form.get("email", "").strip()
         subject = request.form.get("subject", "").strip()
         message = request.form.get("message", "").strip()
+        if given is None or expected is None or given != expected:
+            return _render_contact(error="Please solve the human check correctly.",
+                                   name=name, email=email, subject=subject, message=message)
+        # Honeypot: the hidden "website" field is invisible to humans; a bot
+        # that fills it gets a fake success and nothing is stored or sent.
+        if request.form.get("website", "").strip():
+            return _render_contact(success="Your message has been sent. Thank you for reaching out.")
         if not name or not email or not message:
-            return render_template("contact.html", error="Please provide your name, email, and message.", name=name, email=email, subject=subject, message=message)
+            return _render_contact(error="Please provide your name, email, and message.", name=name, email=email, subject=subject, message=message)
         # Keyword block: the "free AI API key" form spam rotates sender
         # addresses, so block on the message content instead of the sender.
         combined = (name + " " + subject + " " + message + " " + email).lower()
         if any(k in combined for k in _CONTACT_SPAM_KEYWORDS):
-            return render_template("contact.html", success="Your message has been sent. Thank you for reaching out.")
+            return _render_contact(success="Your message has been sent. Thank you for reaching out.")
         # Rate limit: max 5 submissions per IP per rolling hour.
         if _contact_rate_limited(_client_ip()):
-            return render_template("contact.html", success="Your message has been sent. Thank you for reaching out.")
+            return _render_contact(success="Your message has been sent. Thank you for reaching out.")
         conn = get_db()
         if _is_email_blocked(conn, email):
             conn.close()
-            return render_template("contact.html", success="Your message has been sent. Thank you for reaching out.")
+            return _render_contact(success="Your message has been sent. Thank you for reaching out.")
         conn.execute("INSERT INTO inbox_messages(message_type, name, email, subject, message) VALUES (?, ?, ?, ?, ?)", ("contact", name, email, subject, message))
         conn.commit()
         conn.close()
@@ -891,8 +931,8 @@ def contact():
                       url="/admin#tab-inbox", tag="inbox-contact")
         except Exception:
             pass
-        return render_template("contact.html", success="Your message has been sent. Thank you for reaching out.")
-    return render_template("contact.html", subject=request.args.get("subject", ""), message=request.args.get("message", ""))
+        return _render_contact(success="Your message has been sent. Thank you for reaching out.")
+    return _render_contact(subject=request.args.get("subject", ""), message=request.args.get("message", ""))
     return render_template("contact.html")
 
 

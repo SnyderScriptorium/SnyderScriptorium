@@ -52,6 +52,11 @@
             <label for="message">Message</label>
             <textarea id="message" name="message" required>{{ message|default('') }}</textarea>
 
+            <!-- Human check: a simple arithmetic question. The answer is
+                 verified server-side; a bot that just fills the form fails. -->
+            <label for="human_answer">Human check: {{ human_question }}</label>
+            <input id="human_answer" name="human_answer" type="text" inputmode="numeric" autocomplete="off" required>
+
             <!-- Honeypot: hidden from humans, bots fill it and get silently dropped. -->
             <div style="display:none" aria-hidden="true">
                 <label for="website">Website</label>
