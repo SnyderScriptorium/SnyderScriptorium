@@ -811,15 +811,72 @@ def submit_reader_feedback(book_id, chapter_id):
     return redirect(url_for("view_chapter", book_id=book_id, chapter_id=chapter_id, feedback_sent="1"))
 
 
+# ---------------------------------------------------------------------------
+# Contact-form spam defenses (2026-11-26).
+# The /contact form was hammered by a "free AI API key" bot submitting ~20
+# messages from a fresh email address each time, so per-sender blocking does
+# not help. Three lightweight layers, all failing closed to a fake success so
+# the bot cannot tell it was dropped:
+#   1. honeypot field ("website") — bots fill it, humans never see it.
+#   2. keyword block on the "free AI API key" spam wording.
+#   3. per-IP rate limit (5/hour). State lives in a module-level dict, so it
+#      is per-worker (gunicorn) — defense-in-depth, not a global guarantee.
+# ---------------------------------------------------------------------------
+_CONTACT_SPAM_KEYWORDS = (
+    "freekeyapiai", "aifreeapikey", "freeaiapikey", "wfreekey",
+    "free ai api", "api.freekeyapiai", "free-ai",
+)
+_CONTACT_RATE_LIMIT_MAX = 5
+_CONTACT_RATE_LIMIT_WINDOW = timedelta(hours=1)
+_contact_submissions_by_ip = {}
+
+
+def _client_ip():
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.remote_addr
+
+
+def _contact_rate_limited(ip):
+    """Return True if this IP has hit the contact-form rate limit.
+
+    Records the current submission; prunes timestamps older than the window.
+    """
+    if not ip:
+        return False
+    now = datetime.now(timezone.utc)
+    stamps = [s for s in _contact_submissions_by_ip.get(ip, [])
+              if now - s < _CONTACT_RATE_LIMIT_WINDOW]
+    if len(stamps) >= _CONTACT_RATE_LIMIT_MAX:
+        _contact_submissions_by_ip[ip] = stamps
+        return True
+    stamps.append(now)
+    _contact_submissions_by_ip[ip] = stamps
+    return False
+
+
 @app.route("/contact", methods=["GET", "POST"])
 def contact():
     if request.method == "POST":
+        # Honeypot: the hidden "website" field is invisible to humans; a bot
+        # that fills it gets a fake success and nothing is stored or sent.
+        if request.form.get("website", "").strip():
+            return render_template("contact.html", success="Your message has been sent. Thank you for reaching out.")
         name = request.form.get("name", "").strip()
         email = request.form.get("email", "").strip()
         subject = request.form.get("subject", "").strip()
         message = request.form.get("message", "").strip()
         if not name or not email or not message:
             return render_template("contact.html", error="Please provide your name, email, and message.", name=name, email=email, subject=subject, message=message)
+        # Keyword block: the "free AI API key" form spam rotates sender
+        # addresses, so block on the message content instead of the sender.
+        combined = (name + " " + subject + " " + message + " " + email).lower()
+        if any(k in combined for k in _CONTACT_SPAM_KEYWORDS):
+            return render_template("contact.html", success="Your message has been sent. Thank you for reaching out.")
+        # Rate limit: max 5 submissions per IP per rolling hour.
+        if _contact_rate_limited(_client_ip()):
+            return render_template("contact.html", success="Your message has been sent. Thank you for reaching out.")
         conn = get_db()
         if _is_email_blocked(conn, email):
             conn.close()

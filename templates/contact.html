@@ -52,6 +52,12 @@
             <label for="message">Message</label>
             <textarea id="message" name="message" required>{{ message|default('') }}</textarea>
 
+            <!-- Honeypot: hidden from humans, bots fill it and get silently dropped. -->
+            <div style="display:none" aria-hidden="true">
+                <label for="website">Website</label>
+                <input id="website" name="website" type="text" tabindex="-1" autocomplete="off" value="">
+            </div>
+
             <button type="submit">Send Message</button>
         </form>
     </section>

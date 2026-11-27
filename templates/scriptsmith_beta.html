@@ -42,11 +42,8 @@
     <div class="beta-card">
       <h2>Computer (Windows)</h2>
       <p>Download the installer, run it, then open ScriptSmith and sign in with the same account. Your manuscripts sync automatically.</p>
-      {% if windows_url %}
-      <p><a href="{{ windows_url }}" class="beta-download-btn" download>Download for Windows</a></p>
-      {% else %}
-      <p class="beta-note">Windows build coming soon — check back shortly.</p>
-      {% endif %}
+      <p><a href="{{ url_for('static', filename='downloads/ScriptSmith_0.1.0_x64-setup.exe') }}" class="beta-download-btn" download>Download ScriptSmith for Windows</a></p>
+      <p class="beta-note">Windows installer &middot; ~2.2MB &middot; includes the library-delete fix</p>
     </div>
   </div>
 
