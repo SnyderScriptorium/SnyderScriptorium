@@ -436,3 +436,17 @@ The Hearth — Snyder Scriptorium
 })();
 </script>
 {% endblock %}
+
+{% block scripts %}
+{# Ko-fi floating tip widget (front page only). Loads Ko-fi's overlay script
+   and draws a "Buy me a coffee" button for ko-fi.com/snyderscriptorium. #}
+<script src="https://storage.ko-fi.com/cdn/scripts/overlay-widget.js"></script>
+<script>
+  kofiWidgetOverlay.draw('snyderscriptorium', {
+    'type': 'floating-chat',
+    'floating-chat.donateButton.text': 'Buy me a coffee',
+    'floating-chat.donateButton.background-color': '#5C4033',
+    'floating-chat.donateButton.text-color': '#FFFDF8'
+  });
+</script>
+{% endblock %}
