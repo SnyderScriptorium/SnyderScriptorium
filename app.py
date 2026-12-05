@@ -1,11 +1,22 @@
+import hashlib
 import os
+import secrets
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify, abort, g, Response, send_from_directory
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from database import get_db as database_get_db, init_db as database_init_db, IntegrityError, using_postgres
+from database import get_db as database_get_db, init_db as database_init_db, insert_and_get_id, using_postgres
+from member_payments import get_member_access, parse_time, recheck_member_payments
+from pending_signups import (
+    SignupEmailTaken,
+    get_pending,
+    member_has_paypal_history,
+    prepare_signup,
+    set_pending_subscription,
+    try_activate_pending,
+)
 from analytics_common import is_spam_referrer
 
 basedir = os.path.abspath(os.path.dirname(__file__))
@@ -23,6 +34,30 @@ app.config.update(
 )
 
 ADMIN_AUTH_VERSION = "2026-08-16-1"
+
+
+@app.errorhandler(404)
+def handle_not_found(error):
+    # API callers get JSON (an HTML page would break .json() parsing);
+    # browser visits get a plain error page. No internals are leaked.
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "Not found."}), 404
+    return (
+        "<!doctype html><title>Page not found</title>"
+        "<h1>Page not found</h1><p>The page you asked for does not exist.</p>",
+        404,
+    )
+
+
+@app.errorhandler(500)
+def handle_server_error(error):
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "Something went wrong. Please try again later."}), 500
+    return (
+        "<!doctype html><title>Something went wrong</title>"
+        "<h1>Something went wrong</h1><p>Please try again later.</p>",
+        500,
+    )
 
 
 @app.template_filter('time12h')
@@ -46,6 +81,18 @@ def get_db():
 
 def now_string():
     return datetime.now().strftime("%m/%d/%Y %I:%M %p")
+
+
+def _safe_int(value, default=0):
+    """Parse an int from untrusted input (query string / JSON body).
+
+    Returns ``default`` instead of raising on garbage like ``?page=abc``,
+    which used to 500 the request.
+    """
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
 
 
 def init_db():
@@ -76,15 +123,16 @@ def member_has_access():
     if not member_id:
         g._member_has_access = False
         return False
-    conn = get_db()
+    # The verdict comes from verified payments, never from a session flag
+    # or a PayPal status string. A stale session, a cancelled subscription
+    # with time left, and an expired subscription are all decided here, on
+    # every request, from the database. Fail closed on any lookup error.
     try:
-        row = conn.execute("SELECT subscription_status FROM members WHERE id = ?", (member_id,)).fetchone()
-    finally:
-        # Always release the connection, even if the query raises. A leaked
-        # connection can exhaust the database's connection limit and wedge
-        # the whole site.
-        conn.close()
-    g._member_has_access = bool(row and row["subscription_status"] == "active")
+        access = get_member_access(member_id)
+    except Exception:
+        g._member_has_access = False
+        return False
+    g._member_has_access = bool(access["has_access"])
     return g._member_has_access
 
 
@@ -94,6 +142,10 @@ def admin_required(view):
         if not require_admin():
             session.pop("admin_logged_in", None)
             session.pop("admin_auth_version", None)
+            # API routes get a 401 JSON, not a 302 to an HTML login page:
+            # admin JS calling .json() on the redirect body would fail.
+            if request.path.startswith("/api/"):
+                return jsonify({"error": "Admin session expired. Please log in again."}), 401
             return redirect(url_for("admin_login_page"))
         return view(*args, **kwargs)
     return wrapped
@@ -380,18 +432,105 @@ def sitemap_blog():
     return Response("\n".join(lines), mimetype="application/xml")
 
 
+@app.route("/sitemap-pages.xml")
+def sitemap_pages():
+    """Search-engine sitemap for the public static pages that neither
+    /sitemap.xml (home/store/books) nor /sitemap-blog.xml (blog/posts)
+    covers: Find Us, Merch, the membership landing + terms, and the
+    ScriptSmith policy pages. Lives here (not in store.py) so the store
+    restore workflow can't wipe it. Deliberately excludes member-gated
+    library pages, admin pages, cart/checkout, search results, and
+    redirect/utility pages — those must never be indexed."""
+    def esc(s):
+        return (str(s).replace("&", "&amp;").replace("<", "&lt;")
+                .replace(">", "&gt;").replace('"', "&quot;"))
+    urls = [url_for("find_us", _external=True),
+            url_for("merch_shop", _external=True),
+            url_for("kwsnyderwriting_membership", _external=True),
+            url_for("membership_terms", _external=True),
+            url_for("scriptsmith_privacy", _external=True),
+            url_for("scriptsmith_terms", _external=True)]
+    seen = set()
+    unique = [u for u in urls if not (u in seen or seen.add(u))]
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>',
+             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+    for u in unique:
+        lines.append("  <url><loc>%s</loc></url>" % esc(u))
+    lines.append("</urlset>")
+    return Response("\n".join(lines), mimetype="application/xml")
+
+
 @app.route("/kwsnyderwriting/membership")
 def kwsnyderwriting_membership():
     # Public page: visitors can browse what the membership is before signing up.
     # Only the private library itself stays behind login.
     member_status = None
+    has_access = False
+    paid_through_display = None
+    pending_signup = None
+    pending_state = None
     if session.get("member_logged_in") and session.get("member_id"):
+        member_id = session["member_id"]
         conn = get_db()
-        row = conn.execute("SELECT subscription_status FROM members WHERE id = ?", (session["member_id"],)).fetchone()
+        row = conn.execute("SELECT subscription_status FROM members WHERE id = ?", (member_id,)).fetchone()
         conn.close()
         if row:
             member_status = row["subscription_status"]
-    return render_template("blog_templates/kwsnyderwriting_membership.html", member_status=member_status)
+        # A subscription approved at PayPal but not yet verified: give this
+        # visit a chance to complete verification instead of waiting on a
+        # webhook retry. Failures stay silent here; the account simply
+        # remains pending until PayPal confirms the payment.
+        if member_status == "pending_payment":
+            try:
+                recheck_member_payments(member_id)
+            except Exception:
+                pass
+            conn = get_db()
+            row = conn.execute("SELECT subscription_status FROM members WHERE id = ?", (member_id,)).fetchone()
+            conn.close()
+            if row:
+                member_status = row["subscription_status"]
+        try:
+            access = get_member_access(member_id)
+            has_access = bool(access["has_access"])
+            if access.get("paid_through_at"):
+                parsed = parse_time(access["paid_through_at"])
+                paid_through_display = parsed.strftime("%B %d, %Y").replace(" 0", " ") if parsed else access["paid_through_at"]
+        except Exception:
+            has_access = False
+    elif session.get("pending_signup_id"):
+        # A signup waiting on PayPal: no account exists yet. Give this
+        # visit a chance to finish activation if the $1 payment has
+        # cleared since the buyer approved.
+        pending = get_pending(session["pending_signup_id"])
+        if pending and pending.get("subscription_id"):
+            from paypal_member_routes import _verified_intro_plan_id
+            plan_id = _verified_intro_plan_id()
+            if plan_id:
+                try:
+                    member_id = try_activate_pending(pending["id"], plan_id)
+                except Exception:
+                    member_id = None
+                if member_id:
+                    session.pop("pending_signup_id", None)
+                    session.clear()
+                    session.permanent = False
+                    session["member_logged_in"] = True
+                    session["member_id"] = member_id
+                    session["member_reauth_ok"] = True
+                    return redirect(url_for("kwsnyderwriting_membership", subscribed=1))
+        if pending:
+            pending_signup = {"email": pending["email"]}
+            if request.args.get("verifying") == "1":
+                pending_state = "verifying"
+            elif request.args.get("cancelled") == "1":
+                pending_state = "cancelled"
+        else:
+            session.pop("pending_signup_id", None)
+    tab = request.args.get("tab", "signup")
+    if tab not in ("terms", "signup", "signin"):
+        tab = "signup"
+    return render_template("blog_templates/kwsnyderwriting_membership.html", member_status=member_status, active_tab=tab, has_access=has_access, paid_through_display=paid_through_display, pending_signup=pending_signup, pending_state=pending_state)
 
 
 @app.route("/kwsnyderwriting/login", methods=["GET", "POST"])
@@ -403,16 +542,30 @@ def member_login():
         member = conn.execute("SELECT * FROM members WHERE email = ?", (email,)).fetchone()
         conn.close()
         if member and check_password_hash(member["password_hash"], password):
+            # Blocked accounts never receive a member session, even with a
+            # correct password. (The global before_request bounce in
+            # inbox_admin_routes is the second layer; this is the first.)
+            if member["status"] == "blocked" or member["blocked_at"]:
+                return render_template("blog_templates/kwsnyderwriting_membership.html", active_tab="signin", member_status=None, error="This account has been blocked. Please contact us if you believe this is a mistake.")
+            # Never-activated accounts never receive a member session: an
+            # account only exists once its $1 PayPal subscription has been
+            # through checkout. These rows come from the old signup flow;
+            # the owner re-signs up with the same email to finish it.
+            if not member_has_paypal_history(member["id"]):
+                return render_template("blog_templates/kwsnyderwriting_membership.html", active_tab="signin", member_status=None, error="This account was never activated because the $1 PayPal subscription was never completed. Please sign up again with the same email to finish it.")
             session.clear()
             session.permanent = False
             session["member_logged_in"] = True
             session["member_id"] = member["id"]
             session["member_reauth_ok"] = True
-            if member["subscription_status"] == "active":
+            # Entry is decided by verified paid access, not by a status
+            # string: a cancelled member with time left still enters, and
+            # an expired member does not.
+            if member_has_access():
                 return redirect(url_for("kwsnyderwriting_entry"))
             return redirect(url_for("kwsnyderwriting_membership"))
-        return render_template("blog_templates/kwsnyderwriting_auth.html", active_tab="signin", error="The email or password was not recognized.")
-    return render_template("blog_templates/kwsnyderwriting_auth.html", active_tab="signin")
+        return render_template("blog_templates/kwsnyderwriting_membership.html", active_tab="signin", member_status=None, error="The email or password was not recognized.")
+    return redirect(url_for("kwsnyderwriting_membership", tab="signin"))
 
 
 @app.route("/kwsnyderwriting/signup", methods=["GET", "POST"])
@@ -424,16 +577,110 @@ def member_signup():
             return render_template("blog_templates/kwsnyderwriting_auth.html", active_tab="signup", error="Please provide an email and a password of at least 8 characters.")
         if not request.form.get("terms_agreed"):
             return render_template("blog_templates/kwsnyderwriting_auth.html", active_tab="signup", error="Please agree to the Membership Terms & Conditions to create your account.")
-        conn = get_db()
         try:
-            conn.execute("INSERT INTO members(email, password_hash, subscription_status, date_created) VALUES (?, ?, 'inactive', ?)", (email, generate_password_hash(password), now_string()))
-            conn.commit()
-        except IntegrityError:
-            conn.close()
-            return render_template("blog_templates/kwsnyderwriting_auth.html", active_tab="signup", error="An account with that email already exists.")
-        conn.close()
-        return redirect(url_for("member_login"))
-    return render_template("blog_templates/kwsnyderwriting_auth.html", active_tab="signup")
+            pending_id = prepare_signup(email, generate_password_hash(password))
+        except SignupEmailTaken:
+            return render_template("blog_templates/kwsnyderwriting_auth.html", active_tab="signup", error="An account with that email already exists. Please log in instead.")
+        return _start_pending_paypal(pending_id, "blog_templates/kwsnyderwriting_auth.html", "signup")
+    return redirect(url_for("kwsnyderwriting_membership", tab="signup"))
+
+
+def _start_pending_paypal(pending_id, error_template, error_tab):
+    """Send a pending signup to PayPal checkout.
+
+    Returns a redirect to PayPal's approval page, or renders the given
+    template with an error when checkout cannot start. No member row
+    exists at this point, and none is created here: the account is only
+    made once PayPal confirms the $1 payment on the return.
+    """
+    from paypal_member_routes import _verified_intro_plan_id
+    from paypal_subscriptions import paypal_request
+
+    pending = get_pending(pending_id)
+    if not pending:
+        return redirect(url_for("kwsnyderwriting_membership", tab="signup"))
+    plan_id = _verified_intro_plan_id()
+    if not plan_id:
+        return render_template(error_template, active_tab=error_tab, member_status=None, error="Your account has not been created yet — the $1 membership plan is not verified with PayPal right now. Please try again.")
+    # Already paid on an earlier attempt (approved on PayPal, then closed
+    # the tab)? Activate from that subscription instead of charging twice.
+    if pending.get("subscription_id"):
+        try:
+            member_id = try_activate_pending(pending_id, plan_id)
+        except Exception:
+            member_id = None
+        if member_id:
+            session.pop("pending_signup_id", None)
+            session.clear()
+            session.permanent = False
+            session["member_logged_in"] = True
+            session["member_id"] = member_id
+            session["member_reauth_ok"] = True
+            return redirect(url_for("kwsnyderwriting_membership", subscribed=1))
+    base = request.host_url.rstrip("/")
+    try:
+        subscription = paypal_request("POST", "/v1/billing/subscriptions", {
+            "plan_id": plan_id,
+            "application_context": {
+                "brand_name": "Snyder Scriptorium",
+                "return_url": base + "/kwsnyderwriting/membership/return",
+                "cancel_url": base + "/kwsnyderwriting/membership/cancel",
+                "user_action": "SUBSCRIBE_NOW",
+                "shipping_preference": "NO_SHIPPING",
+            },
+        })
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("PayPal subscription creation failed during signup")
+        return render_template(error_template, active_tab=error_tab, member_status=None, error="Your account has not been created yet — PayPal could not start the subscription. Please try again.")
+    approval_url = ""
+    for link in subscription.get("links", []) or []:
+        if link.get("rel") == "approve" and link.get("href"):
+            approval_url = link["href"]
+            break
+    subscription_id = str(subscription.get("id") or "").strip()
+    if not approval_url or not subscription_id:
+        return render_template(error_template, active_tab=error_tab, member_status=None, error="Your account has not been created yet — PayPal did not return an approval link. Please try again.")
+    set_pending_subscription(pending_id, subscription_id)
+    session["pending_signup_id"] = pending_id
+    return redirect(approval_url)
+
+
+@app.route("/kwsnyderwriting/signup-resume", methods=["POST"])
+def member_signup_resume():
+    """Retry PayPal checkout for a pending signup (after cancelling at
+    PayPal, or when the first checkout attempt failed). No account
+    exists yet; this only restarts checkout."""
+    pending = get_pending(session.get("pending_signup_id"))
+    if not pending:
+        return redirect(url_for("kwsnyderwriting_membership", tab="signup"))
+    return _start_pending_paypal(pending["id"], "blog_templates/kwsnyderwriting_membership.html", "signup")
+
+
+@app.route("/kwsnyderwriting/signup-subscribe", methods=["POST"])
+def member_signup_subscribe():
+    """One-motion signup + subscribe from the membership front page.
+
+    The visitor enters an email, a password, and agrees to the terms,
+    then goes straight to PayPal. No account is created yet: the signup
+    waits as a pending signup, and the account is only made on the
+    PayPal return once a captured $1 payment is verified. If the buyer
+    abandons PayPal, no account exists and nothing can be signed in to.
+    Fail-closed on the $1 plan, same guard as the standalone subscribe
+    button. If PayPal cannot start, no account exists and the visitor
+    can try again.
+    """
+    email = request.form.get("email", "").strip().lower()
+    password = request.form.get("password", "")
+    if not email or len(password) < 8:
+        return render_template("blog_templates/kwsnyderwriting_membership.html", active_tab="signup", member_status=None, error="Please provide an email and a password of at least 8 characters.")
+    if not request.form.get("terms_agreed"):
+        return render_template("blog_templates/kwsnyderwriting_membership.html", active_tab="signup", member_status=None, error="Please agree to the Membership Terms & Conditions to subscribe.")
+    try:
+        pending_id = prepare_signup(email, generate_password_hash(password))
+    except SignupEmailTaken:
+        return render_template("blog_templates/kwsnyderwriting_membership.html", active_tab="signup", member_status=None, error="An account with that email already exists. Please log in instead.")
+    return _start_pending_paypal(pending_id, "blog_templates/kwsnyderwriting_membership.html", "signup")
 
 
 @app.route("/kwsnyderwriting/logout")
@@ -470,7 +717,12 @@ def view_member_post(post_id):
     conn.close()
     if not post:
         abort(404)
-    return render_template("post.html", post=post, back_url=url_for("kwsnyderwriting_section", section=post["category"]))
+    # The section route takes slugs (short-stories, poems, vignettes),
+    # not category codes (kw_short_stories, ...) — passing the category
+    # code made every member post's back link 404.
+    section_slug = {"kw_short_stories": "short-stories", "kw_poems": "poems", "kw_vignettes": "vignettes"}.get(post["category"])
+    back_url = url_for("kwsnyderwriting_section", section=section_slug) if section_slug else url_for("kwsnyderwriting_entry")
+    return render_template("post.html", post=post, back_url=back_url)
 
 
 @app.route("/kwsnyderwriting/<section>")
@@ -506,7 +758,7 @@ def admin_exit_member_preview():
 def view_novel(book_id):
     conn = get_db()
     book = conn.execute("SELECT * FROM manuscript_books WHERE id = ?", (book_id,)).fetchone()
-    chapters = conn.execute("SELECT * FROM manuscript_chapters WHERE book_id = ? AND published = 1 ORDER BY chapter_number").fetchall()
+    chapters = conn.execute("SELECT * FROM manuscript_chapters WHERE book_id = ? AND published = 1 ORDER BY chapter_number", (book_id,)).fetchall()
     conn.close()
     if not book:
         abort(404)
@@ -834,9 +1086,8 @@ def create_draft():
     content = str(data.get("content", ""))
     date_created = str(data.get("date", "")).strip() or now_string()
     conn = get_db()
-    cur = conn.execute("INSERT INTO drafts(title, category, content, date_created) VALUES (?, ?, ?, ?)", (title, category, content, date_created))
+    draft_id = insert_and_get_id(conn, "INSERT INTO drafts(title, category, content, date_created) VALUES (?, ?, ?, ?)", (title, category, content, date_created))
     conn.commit()
-    draft_id = cur.lastrowid
     conn.close()
     return jsonify({"success": True, "id": draft_id}), 201
 
@@ -882,8 +1133,8 @@ def delete_draft(draft_id):
 @app.route("/api/published", methods=["GET"])
 @admin_required
 def get_published():
-    page = max(1, int(request.args.get("page", 1)))
-    per_page = min(1000, max(1, int(request.args.get("per_page", 15))))
+    page = max(1, _safe_int(request.args.get("page", 1), 1))
+    per_page = min(1000, max(1, _safe_int(request.args.get("per_page", 15), 15)))
     offset = (page - 1) * per_page
     conn = get_db()
     total = conn.execute("SELECT COUNT(*) AS n FROM published_posts").fetchone()["n"]
@@ -903,9 +1154,8 @@ def create_published():
     date_published = str(data.get("date", "")).strip() or now_string()
     access = "members" if category in {"kwsnyderwriting", "kw_short_stories", "kw_poems", "kw_vignettes"} else "public"
     conn = get_db()
-    cur = conn.execute("INSERT INTO published_posts(title, category, category_name, content, date_published, access_level) VALUES (?, ?, ?, ?, ?, ?)", (title, category, category_label(category), content, date_published, access))
+    post_id = insert_and_get_id(conn, "INSERT INTO published_posts(title, category, category_name, content, date_published, access_level) VALUES (?, ?, ?, ?, ?, ?)", (title, category, category_label(category), content, date_published, access))
     conn.commit()
-    post_id = cur.lastrowid
     conn.close()
     return jsonify({"success": True, "id": post_id}), 201
 
@@ -1006,9 +1256,8 @@ def create_manuscript():
     if not title:
         return jsonify({"error": "A title is required."}), 400
     conn = get_db()
-    cur = conn.execute("INSERT INTO manuscript_books(title, description, date_created, updated_at) VALUES (?, ?, ?, ?)", (title, description, now_string(), now_string()))
+    book_id = insert_and_get_id(conn, "INSERT INTO manuscript_books(title, description, date_created, updated_at) VALUES (?, ?, ?, ?)", (title, description, now_string(), now_string()))
     conn.commit()
-    book_id = cur.lastrowid
     conn.close()
     return jsonify({"success": True, "id": book_id}), 201
 
@@ -1059,7 +1308,7 @@ def delete_manuscript(book_id):
 @admin_required
 def create_chapter(book_id):
     data = request.get_json() or {}
-    chapter_number = int(data.get("chapter_number", 0))
+    chapter_number = _safe_int(data.get("chapter_number", 0), 0)
     title = str(data.get("title", "Untitled Chapter")).strip() or "Untitled Chapter"
     content = str(data.get("content", ""))
     published = 1 if data.get("published") else 0
@@ -1068,9 +1317,8 @@ def create_chapter(book_id):
     if not book:
         conn.close()
         return jsonify({"error": "Book not found"}), 404
-    cur = conn.execute("INSERT INTO manuscript_chapters(book_id, chapter_number, title, content, published, date_created, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", (book_id, chapter_number, title, content, published, now_string(), now_string()))
+    chapter_id = insert_and_get_id(conn, "INSERT INTO manuscript_chapters(book_id, chapter_number, title, content, published, date_created, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", (book_id, chapter_number, title, content, published, now_string(), now_string()))
     conn.commit()
-    chapter_id = cur.lastrowid
     conn.close()
     return jsonify({"success": True, "id": chapter_id}), 201
 
@@ -1095,7 +1343,7 @@ def update_chapter(book_id, chapter_id):
     if not row:
         conn.close()
         return jsonify({"error": "Chapter not found"}), 404
-    conn.execute("UPDATE manuscript_chapters SET chapter_number = ?, title = ?, content = ?, published = ?, updated_at = ? WHERE id = ? AND book_id = ?", (int(data.get("chapter_number", 0)), str(data.get("title", "Untitled Chapter")).strip() or "Untitled Chapter", str(data.get("content", "")), 1 if data.get("published") else 0, now_string(), chapter_id, book_id))
+    conn.execute("UPDATE manuscript_chapters SET chapter_number = ?, title = ?, content = ?, published = ?, updated_at = ? WHERE id = ? AND book_id = ?", (_safe_int(data.get("chapter_number", 0), 0), str(data.get("title", "Untitled Chapter")).strip() or "Untitled Chapter", str(data.get("content", "")), 1 if data.get("published") else 0, now_string(), chapter_id, book_id))
     conn.commit()
     conn.close()
     return jsonify({"success": True})
@@ -1111,6 +1359,207 @@ def delete_chapter(book_id, chapter_id):
     if cur.rowcount == 0:
         return jsonify({"error": "Chapter not found"}), 404
     return jsonify({"success": True})
+
+
+# ---------------------------------------------------------------------------
+# ScriptSmith website sync (token-authenticated, NOT the admin session).
+#
+# Only a ScriptSmith holding a token minted from the admin page can use
+# these routes. Tokens are stored as SHA-256 hashes only; the plaintext
+# token is returned exactly once, at mint time, and is never stored,
+# logged, or included in any error response.
+# ---------------------------------------------------------------------------
+
+def _site_sync_token_row():
+    """Validate the Bearer token; return its row, or None when invalid."""
+    auth = request.headers.get("Authorization", "")
+    if not auth.startswith("Bearer "):
+        return None
+    token = auth[7:].strip()
+    if not token:
+        return None
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    # A DB failure here must not 500: the caller treats a None row as an
+    # invalid/revoked token and answers 401.
+    try:
+        conn = get_db()
+    except Exception:
+        return None
+    try:
+        row = conn.execute(
+            "SELECT id, label, created_at, last_used_at, revoked FROM site_sync_tokens WHERE token_hash = ?",
+            (token_hash,),
+        ).fetchone()
+    except Exception:
+        return None
+    finally:
+        conn.close()
+    if not row or row["revoked"]:
+        return None
+    return row
+
+
+def _require_site_sync_token():
+    """Return (row, error_response); error_response is None when valid."""
+    row = _site_sync_token_row()
+    if row is None:
+        return None, (jsonify({"error": "Invalid or revoked sync token."}), 401)
+    conn = get_db()
+    try:
+        conn.execute(
+            "UPDATE site_sync_tokens SET last_used_at = ? WHERE id = ?",
+            (now_string(), row["id"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return row, None
+
+
+@app.route("/api/site-sync/tokens", methods=["GET"])
+@admin_required
+def list_site_sync_tokens():
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT id, label, created_at, last_used_at, revoked FROM site_sync_tokens ORDER BY id DESC"
+    ).fetchall()
+    conn.close()
+    # Hashes are never returned; only metadata the admin needs to manage them.
+    return jsonify({"tokens": [dict(row) for row in rows]})
+
+
+@app.route("/api/site-sync/tokens", methods=["POST"])
+@admin_required
+def mint_site_sync_token():
+    data = request.get_json() or {}
+    label = str(data.get("label", "")).strip() or "ScriptSmith"
+    token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    conn = get_db()
+    token_id = insert_and_get_id(
+        conn,
+        "INSERT INTO site_sync_tokens(token_hash, label, created_at, revoked) VALUES (?, ?, ?, 0)",
+        (token_hash, label, now_string()),
+    )
+    conn.commit()
+    conn.close()
+    # Plaintext is returned exactly once, here. It is never stored or logged.
+    return jsonify({"success": True, "id": token_id, "label": label, "token": token}), 201
+
+
+@app.route("/api/site-sync/tokens/<int:token_id>/revoke", methods=["POST"])
+@admin_required
+def revoke_site_sync_token(token_id):
+    conn = get_db()
+    cur = conn.execute(
+        "UPDATE site_sync_tokens SET revoked = 1 WHERE id = ?", (token_id,)
+    )
+    conn.commit()
+    # Read rowcount BEFORE closing: on psycopg it is unreliable once the
+    # connection is closed.
+    revoked_rows = cur.rowcount
+    conn.close()
+    if revoked_rows == 0:
+        return jsonify({"error": "Token not found."}), 404
+    return jsonify({"success": True})
+
+
+@app.route("/api/site-sync/manuscripts", methods=["GET"])
+def site_sync_list_manuscripts():
+    _, error = _require_site_sync_token()
+    if error:
+        return error
+    conn = get_db()
+    books = conn.execute(
+        "SELECT b.id, b.title, (SELECT COUNT(*) FROM manuscript_chapters c WHERE c.book_id = b.id) AS chapter_count FROM manuscript_books b ORDER BY b.id DESC"
+    ).fetchall()
+    conn.close()
+    return jsonify({"books": [dict(row) for row in books]})
+
+
+@app.route("/api/site-sync/manuscripts/<int:book_id>", methods=["GET"])
+def site_sync_get_manuscript(book_id):
+    _, error = _require_site_sync_token()
+    if error:
+        return error
+    conn = get_db()
+    book = conn.execute("SELECT * FROM manuscript_books WHERE id = ?", (book_id,)).fetchone()
+    chapters = conn.execute("SELECT * FROM manuscript_chapters WHERE book_id = ? ORDER BY chapter_number", (book_id,)).fetchall()
+    conn.close()
+    if not book:
+        return jsonify({"error": "Book not found."}), 404
+    return jsonify({"book": dict(book), "chapters": [dict(row) for row in chapters]})
+
+
+@app.route("/api/site-sync/manuscripts", methods=["POST"])
+def site_sync_create_manuscript():
+    _, error = _require_site_sync_token()
+    if error:
+        return error
+    data = request.get_json() or {}
+    title = str(data.get("title", "")).strip()
+    description = str(data.get("description", ""))
+    if not title:
+        return jsonify({"error": "A title is required."}), 400
+    conn = get_db()
+    book_id = insert_and_get_id(
+        conn,
+        "INSERT INTO manuscript_books(title, description, date_created, updated_at) VALUES (?, ?, ?, ?)",
+        (title, description, now_string(), now_string()),
+    )
+    conn.commit()
+    conn.close()
+    return jsonify({"success": True, "id": book_id}), 201
+
+
+@app.route("/api/site-sync/manuscripts/<int:book_id>/chapters", methods=["PUT"])
+def site_sync_replace_chapters(book_id):
+    _, error = _require_site_sync_token()
+    if error:
+        return error
+    data = request.get_json() or {}
+    chapters = data.get("chapters", [])
+    if not isinstance(chapters, list):
+        return jsonify({"error": "chapters must be a list."}), 400
+    conn = get_db()
+    book = conn.execute("SELECT id FROM manuscript_books WHERE id = ?", (book_id,)).fetchone()
+    if not book:
+        conn.close()
+        return jsonify({"error": "Book not found."}), 404
+    existing = conn.execute(
+        "SELECT id, chapter_number FROM manuscript_chapters WHERE book_id = ? ORDER BY chapter_number",
+        (book_id,),
+    ).fetchall()
+    for index, chapter in enumerate(chapters):
+        number = index + 1
+        chapter = chapter if isinstance(chapter, dict) else {}
+        title = str(chapter.get("title", "Untitled Chapter")).strip() or "Untitled Chapter"
+        content = str(chapter.get("content", ""))
+        if index < len(existing):
+            # Preserve the existing row (and its published flag). Renumbering
+            # in ascending order is safe against the UNIQUE(book_id,
+            # chapter_number) constraint: each target number was either free
+            # or freed by an earlier row's move.
+            conn.execute(
+                "UPDATE manuscript_chapters SET chapter_number = ?, title = ?, content = ?, updated_at = ? WHERE id = ?",
+                (number, title, content, now_string(), existing[index]["id"]),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO manuscript_chapters(book_id, chapter_number, title, content, published, date_created, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)",
+                (book_id, number, title, content, now_string(), now_string()),
+            )
+    if len(existing) > len(chapters):
+        conn.execute(
+            "DELETE FROM manuscript_chapters WHERE book_id = ? AND chapter_number > ?",
+            (book_id, len(chapters)),
+        )
+    conn.execute(
+        "UPDATE manuscript_books SET updated_at = ? WHERE id = ?", (now_string(), book_id)
+    )
+    conn.commit()
+    conn.close()
+    return jsonify({"success": True, "chapter_count": len(chapters)})
 
 
 @app.route("/api/about", methods=["GET"])

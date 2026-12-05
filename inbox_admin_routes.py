@@ -3,6 +3,7 @@ from datetime import datetime
 from flask import request, jsonify, session, redirect, url_for, render_template
 
 from app import app, get_db, admin_required
+from database import insert_and_get_id
 
 
 @app.route("/api/inbox/<int:message_id>", methods=["DELETE"])
@@ -210,7 +211,8 @@ def create_find_us_event():
         return jsonify({"error": error[0]}), error[1]
 
     conn = get_db()
-    cur = conn.execute(
+    event_id = insert_and_get_id(
+        conn,
         "INSERT INTO find_us_events(title, date, start_time, end_time, location, address, description, website_url, image_url, is_active, is_featured, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
         (
             event["title"], event["date"], event["start_time"], event["end_time"],
@@ -219,7 +221,6 @@ def create_find_us_event():
         ),
     )
     conn.commit()
-    event_id = cur.lastrowid
     conn.close()
     return jsonify({"success": True, "id": event_id}), 201
 

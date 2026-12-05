@@ -65,10 +65,23 @@ def start_for(period):
 
 
 def _parse_loose_date(value):
-    """Parse the TEXT dates the admin stores (now_string or browser locale date)."""
+    """Parse the TEXT dates the admin stores (now_string or browser locale date).
+
+    Also accepts ISO-8601 (``2026-11-01T00:00:00Z``), the format PayPal
+    subscription dates arrive in — a TEXT column can hold either, and a
+    SQL ``>=`` comparison against an ISO string is meaningless for the
+    ``MM/DD/YYYY`` rows, so every period count parses in Python.
+    """
     s = str(value or "").strip()
     if not s:
         return None
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=EASTERN)
+        return dt.astimezone(EASTERN)
+    except ValueError:
+        pass
     for fmt in ("%m/%d/%Y %I:%M %p", "%m/%d/%Y", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
         try:
             return datetime.strptime(s, fmt).replace(tzinfo=EASTERN)
@@ -78,11 +91,22 @@ def _parse_loose_date(value):
 
 
 def rowval(row, index, key=None):
+    """Read one column by name when known, else by position.
+
+    Postgres ``dict_row`` raises KeyError on ``row[0]`` (there is no
+    integer key), so an index-only read silently renders 0 there. Prefer
+    the column name; fall back to the positional value via ``values()``
+    for dict rows, and to ``row[index]`` for sqlite Rows.
+    """
+    if row is None:
+        return None
     if key is not None:
         try: return row[key]
         except (KeyError, TypeError, IndexError): pass
     try: return row[index]
-    except (KeyError, TypeError, IndexError): return None
+    except (KeyError, TypeError, IndexError): pass
+    try: return list(row.values())[index]
+    except (AttributeError, TypeError, IndexError): return None
 
 
 def _parse_view_time(raw):
@@ -266,9 +290,20 @@ def _finalize_series(items, period):
 _REPORT_CACHE = {}
 _REPORT_TTL = 60  # seconds
 
+def _safe_page(value, default=1):
+    """Page number from an untrusted query string: never raises, never < 1."""
+    try:
+        return max(1, int(value or default))
+    except (TypeError, ValueError):
+        return default
+
+
 def report(period, content_page=1, source_page=1, drill_path=None):
     import time
-    _ck = (str(period), int(content_page or 1), int(source_page or 1), str(drill_path or ""))
+    # Unvalidated int() here used to 500 on ?content_page=abc; validate first.
+    content_page = _safe_page(content_page)
+    source_page = _safe_page(source_page)
+    _ck = (str(period), content_page, source_page, str(drill_path or ""))
     _now = time.time()
     _hit = _REPORT_CACHE.get(_ck)
     if _hit and _now - _hit[0] < _REPORT_TTL:
@@ -285,23 +320,44 @@ def report(period, content_page=1, source_page=1, drill_path=None):
 def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
     period = normalize_period(period)
     start = start_for(period)
+    content_page = _safe_page(content_page)
+    source_page = _safe_page(source_page)
     conn = get_db()
     where = ""
     params = []
     if start:
         where = " WHERE pv.viewed_at >= ?"
         params = [start.isoformat()]
+    # Defaults: EVERY query group below runs in its own try/except and
+    # degrades to zeros/empty lists, so one failing query can never 500
+    # the whole dashboard or the Store endpoint (the old bare try/finally
+    # closed the connection but let any single failure kill the report).
+    total = unique = returning = regulars = all_time = 0
+    daily = []
+    chart_max, chart_ticks = 1, [0, 1]
+    drilldown = None
+    content_page_items, content_pages, content_total = [], 1, 0
+    traffic_sources, source_page_items = [], []
+    source_pages, source_total = 1, 0
+    counts = {}
+    new_last_30 = new_subs = cancelled = 0
+    published_in_period = chapters_in_period = 0
+    store_views = store_uniques = books_posted = books_sold = 0
+    store_daily, store_books, store_paths = [], [], []
     try:
-        total = int(rowval(conn.execute(f"SELECT COUNT(*) AS total FROM page_views pv{where}", params).fetchone(), 0, "total"))
-        unique = int(rowval(conn.execute(
-            f"SELECT COUNT(DISTINCT pv.visitor_key) AS unique_visitors FROM page_views pv{where}"
-            f"{' AND' if where else ' WHERE'} pv.visitor_key IS NOT NULL AND pv.visitor_key<>''", params
-        ).fetchone(), 0, "unique_visitors"))
+        try:
+            total = int(rowval(conn.execute(f"SELECT COUNT(*) AS total FROM page_views pv{where}", params).fetchone(), 0, "total") or 0)
+            unique = int(rowval(conn.execute(
+                f"SELECT COUNT(DISTINCT pv.visitor_key) AS unique_visitors FROM page_views pv{where}"
+                f"{' AND' if where else ' WHERE'} pv.visitor_key IS NOT NULL AND pv.visitor_key<>''", params
+            ).fetchone(), 0, "unique_visitors") or 0)
+        except Exception:
+            total = unique = 0
         # Returning visitors: distinct visitors with 2+ separate visit sessions in the period.
         # A session ends after 30 min of inactivity. Leaving and coming back = returning.
-        _sess_where = " WHERE pv.viewed_at >= ?" if start else ""
-        _sess_params = [start.isoformat()] if start else []
         try:
+            _sess_where = " WHERE pv.viewed_at >= ?" if start else ""
+            _sess_params = [start.isoformat()] if start else []
             _sess_rows = conn.execute(
                 f"SELECT pv.visitor_key, pv.viewed_at FROM page_views pv{_sess_where}"
                 f"{' AND' if _sess_where else ' WHERE'} pv.visitor_key IS NOT NULL AND pv.visitor_key<>''",
@@ -317,147 +373,194 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
         except Exception:
             returning = 0
 
-        rows = conn.execute(f"SELECT pv.viewed_at AS viewed_at,pv.visitor_key AS visitor_key,pv.path AS path FROM page_views pv{where}", params).fetchall()
-        drill_path = clean_path(drill_path) if drill_path else None
-        buckets = {}
-        visitor_buckets = {}
-        drill_buckets = {}
-        drill_visitor_buckets = {}
-        for row in rows:
-            raw = rowval(row, 0, "viewed_at")
-            try:
-                dt = raw if isinstance(raw, datetime) else datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-            except ValueError:
-                continue
-            if dt.tzinfo is None: dt = dt.replace(tzinfo=ZoneInfo("UTC"))
-            local = dt.astimezone(EASTERN)
-            key = _bucket_key(local, period)
-            buckets[key] = buckets.get(key, 0) + 1
-            visitor_buckets.setdefault(key, set()).add(str(rowval(row, 1, "visitor_key") or ""))
-            if drill_path and clean_path(rowval(row, 2, "path")) == drill_path:
-                drill_buckets[key] = drill_buckets.get(key, 0) + 1
-                drill_visitor_buckets.setdefault(key, set()).add(str(rowval(row, 1, "visitor_key") or ""))
-
-        bucket_keys = build_time_buckets(period, buckets, visitor_buckets)
-        daily, chart_max, chart_ticks = _finalize_series([{
-            "day": key,
-            "views": buckets.get(key, 0),
-            "visitors": len(visitor_buckets.get(key, set()) - {""}),
-        } for key in bucket_keys], period)
-
-        drilldown = None
-        if drill_path:
-            drill_items, drill_max, drill_ticks = _finalize_series([{
-                "day": key,
-                "views": drill_buckets.get(key, 0),
-                "visitors": len(drill_visitor_buckets.get(key, set()) - {""}),
-            } for key in bucket_keys], period)
-            drilldown = {
-                "path": drill_path,
-                "daily": drill_items,
-                "chart_max": drill_max,
-                "chart_ticks": drill_ticks,
-                "total_views": sum(item["views"] for item in drill_items),
-            }
-
-        rows = conn.execute(f"""
-            SELECT pv.path AS path,pv.page_type AS page_type,pv.content_id AS content_id,pv.category AS category,
-                   COALESCE(pp.title,mb.title,mc.title) AS title,COUNT(*) AS views,
-                   COUNT(DISTINCT pv.visitor_key) AS unique_visitors
-            FROM page_views pv
-            LEFT JOIN published_posts pp ON pp.id=pv.content_id AND (
-                pv.page_type IN ('post','member_post') OR pv.path LIKE '/blog/post/%' OR pv.path LIKE '/kwsnyderwriting/post/%')
-            LEFT JOIN manuscript_books mb ON mb.id=pv.content_id AND (
-                pv.page_type='novel' OR pv.path LIKE '/kwsnyderwriting/novel/%') AND pv.path NOT LIKE '%/chapter/%'
-            LEFT JOIN manuscript_chapters mc ON mc.id=pv.content_id AND (
-                pv.page_type='chapter' OR pv.path LIKE '/kwsnyderwriting/novel/%/chapter/%')
-            {where}
-            GROUP BY pv.path,pv.page_type,pv.content_id,pv.category,pp.title,mb.title,mc.title
-            ORDER BY views DESC,pv.path
-        """, params).fetchall()
-
-        content = []
-        for row in rows:
-            path = clean_path(rowval(row, 0, "path")); typ = rowval(row, 1, "page_type")
-            cat = rowval(row, 3, "category"); title = rowval(row, 4, "title"); effective = typ
-            if path.startswith("/blog/post/"): effective = "post"
-            elif path.startswith("/kwsnyderwriting/post/"): effective = "member_post"
-            elif "/kwsnyderwriting/novel/" in path and "/chapter/" in path: effective = "chapter"
-            elif "/kwsnyderwriting/novel/" in path: effective = "novel"
-            content.append({
-                "title": label(path, effective, cat, title),
-                "category": CATEGORIES.get(cat, "K. W. Snyder Writing" if str(cat).lower() == "journal" else (cat or LABELS.get(path, "Home"))),
-                "content_type": effective,
-                "views": int(rowval(row, 5, "views") or 0),
-                "unique_visitors": int(rowval(row, 6, "unique_visitors") or 0),
-                "path": path,
-            })
-        # One row per displayed title: merge rows that show the same title
-        # (e.g. "/" vs "/home", or legacy reclassifications, used to repeat "Home").
-        # The highest-traffic row's path is kept so per-post drilldown still works.
-        _merged = []
-        _seen = {}
-        for item in content:
-            _key = str(item["title"]).strip().lower()
-            if _key in _seen:
-                _m = _merged[_seen[_key]]
-                _m["views"] += item["views"]
-                _m["unique_visitors"] = max(_m["unique_visitors"], item["unique_visitors"])
-            else:
-                _seen[_key] = len(_merged)
-                _merged.append(item)
-        _merged.sort(key=lambda x: (-x["views"], x["path"]))
-        content = _merged
-        content_page_items, content_page, content_pages, content_total = paginate(content, content_page)
-
-        if drilldown is not None:
-            match = next((c for c in content if c["path"] == drilldown["path"]), None)
-            drilldown["title"] = match["title"] if match else pretty_path(drilldown["path"])
-            drilldown["category"] = match["category"] if match else ""
-
-        source_rows = conn.execute(f"""
-            SELECT traffic_source AS source,referrer AS referrer,COUNT(*) AS views,
-                   COUNT(DISTINCT visitor_key) AS unique_visitors
-            FROM page_views pv {where}
-            GROUP BY traffic_source,referrer ORDER BY views DESC,referrer
-        """, params).fetchall()
-        details = []; source_totals = {}
-        import urllib.parse as _up
-        for row in source_rows:
-            name = source_label(rowval(row, 0, "source"), rowval(row, 1, "referrer"))
-            if name == "Spam":
-                continue  # referrer spam: stripped from the sources display
-            raw_ref = str(rowval(row, 1, "referrer") or "").strip()
-            # Extract clean domain for display (e.g. "https://m.facebook.com/x" -> "m.facebook.com")
-            domain = ""
-            if raw_ref and raw_ref.startswith("http"):
+        try:
+            rows = conn.execute(f"SELECT pv.viewed_at AS viewed_at,pv.visitor_key AS visitor_key,pv.path AS path FROM page_views pv{where}", params).fetchall()
+            drill_path = clean_path(drill_path) if drill_path else None
+            buckets = {}
+            visitor_buckets = {}
+            drill_buckets = {}
+            drill_visitor_buckets = {}
+            for row in rows:
+                raw = rowval(row, 0, "viewed_at")
                 try:
-                    domain = _up.urlparse(raw_ref).netloc.lower().replace("www.", "")
-                except Exception:
-                    domain = ""
-            ref = raw_ref or (
-                "No referrer recorded (direct/bookmark or privacy-hidden referrer)" if name == "Direct" else "Referrer not recorded")
-            views = int(rowval(row, 2, "views") or 0); uv = int(rowval(row, 3, "unique_visitors") or 0)
-            details.append({"source": name, "referrer": ref, "domain": domain, "views": views, "unique_visitors": uv})
-            source_totals[name] = source_totals.get(name, 0) + views
-        source_page_items, source_page, source_pages, source_total = paginate(details, source_page)
-        traffic_sources = [{"source": n, "views": v} for n, v in sorted(source_totals.items(), key=lambda x: (-x[1], x[0]))]
+                    dt = raw if isinstance(raw, datetime) else datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+                except ValueError:
+                    continue
+                if dt.tzinfo is None: dt = dt.replace(tzinfo=ZoneInfo("UTC"))
+                local = dt.astimezone(EASTERN)
+                key = _bucket_key(local, period)
+                buckets[key] = buckets.get(key, 0) + 1
+                visitor_buckets.setdefault(key, set()).add(str(rowval(row, 1, "visitor_key") or ""))
+                if drill_path and clean_path(rowval(row, 2, "path")) == drill_path:
+                    drill_buckets[key] = drill_buckets.get(key, 0) + 1
+                    drill_visitor_buckets.setdefault(key, set()).add(str(rowval(row, 1, "visitor_key") or ""))
 
-        counts = {str(rowval(r, 0, "subscription_status") or "inactive"): int(rowval(r, 1, "count") or 0)
-                  for r in conn.execute("SELECT subscription_status,COUNT(*) AS count FROM members GROUP BY subscription_status").fetchall()}
-        new_last_30 = int(rowval(conn.execute(
-            "SELECT COUNT(*) AS count FROM members WHERE date_created IS NOT NULL AND date_created >= ?",
-            [(datetime.now(EASTERN) - timedelta(days=30)).isoformat()]).fetchone(), 0, "count") or 0)
+            bucket_keys = build_time_buckets(period, buckets, visitor_buckets)
+            daily, chart_max, chart_ticks = _finalize_series([{
+                "day": key,
+                "views": buckets.get(key, 0),
+                "visitors": len(visitor_buckets.get(key, set()) - {""}),
+            } for key in bucket_keys], period)
 
-        sub_params = []; sub_where = ""
-        if start:
-            sub_where = " WHERE date_started IS NOT NULL AND date_started >= ?"; sub_params = [start.isoformat()]
-        new_subs = int(rowval(conn.execute(f"SELECT COUNT(*) AS count FROM subscriptions{sub_where}", sub_params).fetchone(), 0, "count") or 0)
-        cancel_where = " WHERE status IN ('cancelled','expired') AND date_ends IS NOT NULL"; cancel_params = []
-        if start:
-            cancel_where += " AND date_ends >= ?"; cancel_params = [start.isoformat()]
-        cancelled = int(rowval(conn.execute(f"SELECT COUNT(*) AS count FROM subscriptions{cancel_where}", cancel_params).fetchone(), 0, "count") or 0)
-        all_time = int(rowval(conn.execute("SELECT COUNT(*) AS total FROM page_views").fetchone(), 0, "total"))
+            if drill_path:
+                drill_items, drill_max, drill_ticks = _finalize_series([{
+                    "day": key,
+                    "views": drill_buckets.get(key, 0),
+                    "visitors": len(drill_visitor_buckets.get(key, set()) - {""}),
+                } for key in bucket_keys], period)
+                drilldown = {
+                    "path": drill_path,
+                    "daily": drill_items,
+                    "chart_max": drill_max,
+                    "chart_ticks": drill_ticks,
+                    "total_views": sum(item["views"] for item in drill_items),
+                }
+        except Exception:
+            daily = []
+            chart_max, chart_ticks = 1, [0, 1]
+            drilldown = None
+
+        try:
+            rows = conn.execute(f"""
+                SELECT pv.path AS path,pv.page_type AS page_type,pv.content_id AS content_id,pv.category AS category,
+                       COALESCE(pp.title,mb.title,mc.title) AS title,COUNT(*) AS views,
+                       COUNT(DISTINCT pv.visitor_key) AS unique_visitors
+                FROM page_views pv
+                LEFT JOIN published_posts pp ON pp.id=pv.content_id AND (
+                    pv.page_type IN ('post','member_post') OR pv.path LIKE '/blog/post/%' OR pv.path LIKE '/kwsnyderwriting/post/%')
+                LEFT JOIN manuscript_books mb ON mb.id=pv.content_id AND (
+                    pv.page_type='novel' OR pv.path LIKE '/kwsnyderwriting/novel/%') AND pv.path NOT LIKE '%/chapter/%'
+                LEFT JOIN manuscript_chapters mc ON mc.id=pv.content_id AND (
+                    pv.page_type='chapter' OR pv.path LIKE '/kwsnyderwriting/novel/%/chapter/%')
+                {where}
+                GROUP BY pv.path,pv.page_type,pv.content_id,pv.category,pp.title,mb.title,mc.title
+                ORDER BY views DESC,pv.path
+            """, params).fetchall()
+
+            content = []
+            for row in rows:
+                path = clean_path(rowval(row, 0, "path")); typ = rowval(row, 1, "page_type")
+                cat = rowval(row, 3, "category"); title = rowval(row, 4, "title"); effective = typ
+                if path.startswith("/blog/post/"): effective = "post"
+                elif path.startswith("/kwsnyderwriting/post/"): effective = "member_post"
+                elif "/kwsnyderwriting/novel/" in path and "/chapter/" in path: effective = "chapter"
+                elif "/kwsnyderwriting/novel/" in path: effective = "novel"
+                content.append({
+                    "title": label(path, effective, cat, title),
+                    "category": CATEGORIES.get(cat, "K. W. Snyder Writing" if str(cat).lower() == "journal" else (cat or LABELS.get(path, "Home"))),
+                    "content_type": effective,
+                    "views": int(rowval(row, 5, "views") or 0),
+                    "unique_visitors": int(rowval(row, 6, "unique_visitors") or 0),
+                    "path": path,
+                })
+            # One row per displayed title: merge rows that show the same title
+            # (e.g. "/" vs "/home", or legacy reclassifications, used to repeat "Home").
+            # The highest-traffic row's path is kept so per-post drilldown still works.
+            _merged = []
+            _seen = {}
+            for item in content:
+                _key = str(item["title"]).strip().lower()
+                if _key in _seen:
+                    _m = _merged[_seen[_key]]
+                    _m["views"] += item["views"]
+                    _m["unique_visitors"] = max(_m["unique_visitors"], item["unique_visitors"])
+                else:
+                    _seen[_key] = len(_merged)
+                    _merged.append(item)
+            _merged.sort(key=lambda x: (-x["views"], x["path"]))
+            content = _merged
+            content_page_items, content_page, content_pages, content_total = paginate(content, content_page)
+
+            if drilldown is not None:
+                match = next((c for c in content if c["path"] == drilldown["path"]), None)
+                drilldown["title"] = match["title"] if match else pretty_path(drilldown["path"])
+                drilldown["category"] = match["category"] if match else ""
+        except Exception:
+            content_page_items, content_pages, content_total = [], 1, 0
+
+        try:
+            source_rows = conn.execute(f"""
+                SELECT traffic_source AS source,referrer AS referrer,COUNT(*) AS views,
+                       COUNT(DISTINCT visitor_key) AS unique_visitors
+                FROM page_views pv {where}
+                GROUP BY traffic_source,referrer ORDER BY views DESC,referrer
+            """, params).fetchall()
+            details = []; source_totals = {}
+            import urllib.parse as _up
+            for row in source_rows:
+                name = source_label(rowval(row, 0, "source"), rowval(row, 1, "referrer"))
+                if name == "Spam":
+                    continue  # referrer spam: stripped from the sources display
+                raw_ref = str(rowval(row, 1, "referrer") or "").strip()
+                # Extract clean domain for display (e.g. "https://m.facebook.com/x" -> "m.facebook.com")
+                domain = ""
+                if raw_ref and raw_ref.startswith("http"):
+                    try:
+                        domain = _up.urlparse(raw_ref).netloc.lower().replace("www.", "")
+                    except Exception:
+                        domain = ""
+                ref = raw_ref or (
+                    "No referrer recorded (direct/bookmark or privacy-hidden referrer)" if name == "Direct" else "Referrer not recorded")
+                views = int(rowval(row, 2, "views") or 0); uv = int(rowval(row, 3, "unique_visitors") or 0)
+                details.append({"source": name, "referrer": ref, "domain": domain, "views": views, "unique_visitors": uv})
+                source_totals[name] = source_totals.get(name, 0) + views
+            source_page_items, source_page, source_pages, source_total = paginate(details, source_page)
+            traffic_sources = [{"source": n, "views": v} for n, v in sorted(source_totals.items(), key=lambda x: (-x[1], x[0]))]
+        except Exception:
+            source_page_items, source_pages, source_total = [], 1, 0
+            traffic_sources = []
+
+        try:
+            counts = {str(rowval(r, 0, "subscription_status") or "inactive"): int(rowval(r, 1, "count") or 0)
+                      for r in conn.execute("SELECT subscription_status,COUNT(*) AS count FROM members GROUP BY subscription_status").fetchall()}
+        except Exception:
+            counts = {}
+
+        # Member/subscription dates are TEXT in "MM/DD/YYYY hh:MM AM" (or
+        # ISO from PayPal) — comparing them with >= against an ISO string
+        # in SQL is meaningless and always counted 0. Parse in Python, the
+        # same pattern the published/chapter counts below already use.
+        try:
+            _cutoff_30 = datetime.now(EASTERN) - timedelta(days=30)
+            new_last_30 = 0
+            for row in conn.execute("SELECT date_created FROM members").fetchall():
+                dt = _parse_loose_date(rowval(row, 0, "date_created"))
+                if dt and dt >= _cutoff_30:
+                    new_last_30 += 1
+        except Exception:
+            new_last_30 = 0
+
+        try:
+            new_subs = 0
+            for row in conn.execute("SELECT date_started FROM subscriptions").fetchall():
+                if start is None:
+                    new_subs += 1
+                else:
+                    dt = _parse_loose_date(rowval(row, 0, "date_started"))
+                    if dt and dt >= start:
+                        new_subs += 1
+        except Exception:
+            new_subs = 0
+
+        try:
+            cancelled = 0
+            for row in conn.execute("SELECT status, date_ends FROM subscriptions").fetchall():
+                if str(rowval(row, 0, "status") or "") not in ("cancelled", "expired"):
+                    continue
+                if start is None:
+                    if rowval(row, 1, "date_ends"):
+                        cancelled += 1
+                else:
+                    dt = _parse_loose_date(rowval(row, 1, "date_ends"))
+                    if dt and dt >= start:
+                        cancelled += 1
+        except Exception:
+            cancelled = 0
+
+        try:
+            all_time = int(rowval(conn.execute("SELECT COUNT(*) AS total FROM page_views").fetchone(), 0, "total") or 0)
+        except Exception:
+            all_time = 0
 
         published_in_period = 0
         chapters_in_period = 0
@@ -614,8 +717,15 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
     finally:
         conn.close()
 
-
 def register(app):
+    # Idempotent: wsgi import-time boot and gunicorn post_worker_init run
+    # the same registration sequence on the same app object, so a second
+    # call must be a no-op — otherwise Flask raises AssertionError for
+    # overwriting the analytics_removed endpoint. Same guard pattern as
+    # member_auth_guard.register_member_auth_guard.
+    if getattr(app, "_analytics_v3_registered", False):
+        return
+
     @app.get("/admin/analytics")
     @admin_required
     def analytics_removed():
@@ -648,51 +758,77 @@ def register(app):
     @admin_required
     def analytics_audit():
         # Human-vs-noise audit of the visitor count. Read-only.
+        # Each query group degrades to zeros instead of 500ing the page;
+        # a failure is shown as a banner in the report, not a blank 500.
         conn = get_db()
+        visitors = pageviews = single_hit = multi_hit = fp_keys = 0
+        daily_rows = []
+        errors = []
         try:
-            def one(sql, params=()):
+            def one(sql, params=(), key="n"):
                 r = conn.execute(sql, params).fetchone()
-                return rowval(r, 0) or 0
-            visitors = one("SELECT COUNT(DISTINCT visitor_key) FROM page_views WHERE visitor_key IS NOT NULL AND visitor_key<>''")
-            pageviews = one("SELECT COUNT(*) FROM page_views")
-            br = conn.execute(
-                "SELECT SUM(CASE WHEN cnt=1 THEN 1 ELSE 0 END), SUM(CASE WHEN cnt>1 THEN 1 ELSE 0 END) "
-                "FROM (SELECT COUNT(*) AS cnt FROM page_views WHERE visitor_key IS NOT NULL AND visitor_key<>'' GROUP BY visitor_key) t"
-            ).fetchone()
-            single_hit = int(rowval(br, 0) or 0)
-            multi_hit = int(rowval(br, 1) or 0)
-            fp_keys = one("SELECT COUNT(DISTINCT visitor_key) FROM page_views WHERE visitor_key LIKE 'fp-%'")
+                return rowval(r, 0, key) or 0
+            try:
+                visitors = one("SELECT COUNT(DISTINCT visitor_key) AS n FROM page_views WHERE visitor_key IS NOT NULL AND visitor_key<>''")
+                pageviews = one("SELECT COUNT(*) AS n FROM page_views")
+            except Exception as exc:
+                errors.append("visitor totals: %s" % exc)
+            try:
+                br = conn.execute(
+                    "SELECT SUM(CASE WHEN cnt=1 THEN 1 ELSE 0 END) AS single_hit, SUM(CASE WHEN cnt>1 THEN 1 ELSE 0 END) AS multi_hit "
+                    "FROM (SELECT COUNT(*) AS cnt FROM page_views WHERE visitor_key IS NOT NULL AND visitor_key<>'' GROUP BY visitor_key) t"
+                ).fetchone()
+                single_hit = int(rowval(br, 0, "single_hit") or 0)
+                multi_hit = int(rowval(br, 1, "multi_hit") or 0)
+            except Exception as exc:
+                errors.append("single/multi-hit split: %s" % exc)
+            try:
+                fp_keys = one("SELECT COUNT(DISTINCT visitor_key) AS n FROM page_views WHERE visitor_key LIKE 'fp-%'")
+            except Exception as exc:
+                errors.append("fingerprint-key count: %s" % exc)
             # Daily buckets computed in Python by Eastern date: the Postgres
             # session runs in UTC, so SQL DATE() would shift evening views.
-            _all_ts = conn.execute(
-                "SELECT viewed_at, visitor_key FROM page_views WHERE viewed_at >= ?",
-                [(datetime.now(EASTERN) - timedelta(days=15)).isoformat()],
-            ).fetchall()
-            from collections import Counter, defaultdict
-            _d_views = Counter()
-            _d_visitors = defaultdict(set)
-            for _r in _all_ts:
-                _dt = _parse_view_time(rowval(_r, 0, "viewed_at"))
-                if _dt is None:
-                    continue
-                _dk = _dt.astimezone(EASTERN).date().isoformat()
-                _d_views[_dk] += 1
-                _vk = rowval(_r, 1, "visitor_key")
-                if _vk:
-                    _d_visitors[_dk].add(_vk)
-            daily_rows = [
-                {"day": _dk, "visitors": len(_d_visitors[_dk]), "views": _d_views[_dk]}
-                for _dk in sorted(_d_views, reverse=True)[:14]
-            ]
+            try:
+                _all_ts = conn.execute(
+                    "SELECT viewed_at, visitor_key FROM page_views WHERE viewed_at >= ?",
+                    [(datetime.now(EASTERN) - timedelta(days=15)).isoformat()],
+                ).fetchall()
+                from collections import Counter, defaultdict
+                _d_views = Counter()
+                _d_visitors = defaultdict(set)
+                for _r in _all_ts:
+                    _dt = _parse_view_time(rowval(_r, 0, "viewed_at"))
+                    if _dt is None:
+                        continue
+                    _dk = _dt.astimezone(EASTERN).date().isoformat()
+                    _d_views[_dk] += 1
+                    _vk = rowval(_r, 1, "visitor_key")
+                    if _vk:
+                        _d_visitors[_dk].add(_vk)
+                daily_rows = [
+                    {"day": _dk, "visitors": len(_d_visitors[_dk]), "views": _d_views[_dk]}
+                    for _dk in sorted(_d_views, reverse=True)[:14]
+                ]
+            except Exception as exc:
+                errors.append("daily buckets: %s" % exc)
+                daily_rows = []
         finally:
             try:
                 conn.close()
             except Exception:
                 pass
-        return render_template(
+        html = render_template(
             "analytics_audit.html", visitors=visitors, pageviews=pageviews,
             single_hit=single_hit, multi_hit=multi_hit, fp_keys=fp_keys,
             daily=daily_rows)
+        if errors:
+            # The template has no error slot; inject a visible banner instead.
+            banner = ('<p style="padding:12px;background:#F3D5D0;border:1px solid '
+                      '#B65B50;border-radius:6px;color:#6B2F29">Some audit numbers '
+                      'could not be loaded and are shown as 0: %s</p>'
+                      % "; ".join(errors))
+            html = html.replace("<h1>", banner + "<h1>", 1)
+        return html
 
     @app.get("/api/analytics-v3")
     @admin_required
@@ -701,6 +837,157 @@ def register(app):
             request.args.get("period", "30d"), request.args.get("content_page", 1),
             request.args.get("source_page", 1), request.args.get("drilldown")))
 
+    @app.get("/admin/member-reads")
+    @admin_required
+    def admin_member_reads():
+        """Per-member private-library reading report.
+
+        Successful reads (access_result='ok') and blocked attempts
+        (access_result='blocked') are shown separately, with the member
+        who opened what and when. General visitors, membership-page
+        visits, bots, and failed attempts never appear as reads. Rows
+        recorded before member-level tracking began carry no member id
+        and are never presented as confirmed member reads; the
+        tracking-start date is shown so the gap is explicit.
+
+        Each query group degrades to zeros/empty lists instead of 500ing
+        the page; a failure is shown as a banner in the report.
+        """
+        conn = get_db()
+        tracking_since = None
+        total_reads = total_blocked = distinct_readers = 0
+        reads, blocked, top_rows = [], [], []
+        emails = {}
+        post_titles, novel_titles, chapter_titles = {}, {}, {}
+        errors = []
+        try:
+            try:
+                row = conn.execute("SELECT value FROM site_content WHERE key = 'member_read_tracking_since'").fetchone()
+                if row:
+                    tracking_since = dict(row).get("value")
+            except Exception as exc:
+                errors.append("tracking start date: %s" % exc)
+
+            def count(sql):
+                r = conn.execute(sql).fetchone()
+                return int(dict(r).get("n") or 0) if r else 0
+
+            try:
+                total_reads = count("SELECT COUNT(*) AS n FROM page_views WHERE category = 'kwsnyderwriting' AND access_result = 'ok'")
+                total_blocked = count("SELECT COUNT(*) AS n FROM page_views WHERE category = 'kwsnyderwriting' AND access_result = 'blocked'")
+                distinct_readers = count("SELECT COUNT(DISTINCT member_id) AS n FROM page_views WHERE category = 'kwsnyderwriting' AND access_result = 'ok' AND member_id IS NOT NULL")
+            except Exception as exc:
+                errors.append("read totals: %s" % exc)
+                total_reads = total_blocked = distinct_readers = 0
+
+            def load(access_result):
+                rows = conn.execute(
+                    "SELECT path, page_type, content_id, viewed_at, member_id FROM page_views "
+                    "WHERE category = 'kwsnyderwriting' AND access_result = ? ORDER BY viewed_at DESC LIMIT 200",
+                    (access_result,),
+                ).fetchall()
+                return [dict(r) for r in rows]
+
+            try:
+                reads = load("ok")
+            except Exception as exc:
+                errors.append("successful reads: %s" % exc)
+                reads = []
+            try:
+                blocked = load("blocked")
+            except Exception as exc:
+                errors.append("blocked attempts: %s" % exc)
+                blocked = []
+            try:
+                top_rows = conn.execute(
+                    "SELECT member_id, COUNT(*) AS n FROM page_views WHERE category = 'kwsnyderwriting' "
+                    "AND access_result = 'ok' AND member_id IS NOT NULL GROUP BY member_id ORDER BY n DESC LIMIT 10"
+                ).fetchall()
+                top_rows = [dict(r) for r in top_rows]
+            except Exception as exc:
+                errors.append("top readers: %s" % exc)
+                top_rows = []
+
+            try:
+                member_ids = sorted({r["member_id"] for r in reads + blocked if r.get("member_id")} | {r["member_id"] for r in top_rows})
+                if member_ids:
+                    placeholders = ",".join("?" for _ in member_ids)
+                    for m in conn.execute(f"SELECT id, email FROM members WHERE id IN ({placeholders})", tuple(member_ids)).fetchall():
+                        d = dict(m)
+                        emails[d["id"]] = d["email"]
+            except Exception as exc:
+                errors.append("member emails: %s" % exc)
+                emails = {}
+
+            def titles_for(page_type, table, id_col="id"):
+                ids = sorted({r["content_id"] for r in reads + blocked if r["page_type"] == page_type and r.get("content_id")})
+                found = {}
+                if ids:
+                    placeholders = ",".join("?" for _ in ids)
+                    for t in conn.execute(f"SELECT {id_col}, title FROM {table} WHERE {id_col} IN ({placeholders})", tuple(ids)).fetchall():
+                        d = dict(t)
+                        found[d[id_col]] = d["title"]
+                return found
+
+            try:
+                post_titles = titles_for("member_post", "published_posts")
+                novel_titles = titles_for("novel", "manuscript_books")
+            except Exception as exc:
+                errors.append("post/novel titles: %s" % exc)
+                post_titles, novel_titles = {}, {}
+            try:
+                chapter_ids = sorted({r["content_id"] for r in reads + blocked if r["page_type"] == "chapter" and r.get("content_id")})
+                if chapter_ids:
+                    placeholders = ",".join("?" for _ in chapter_ids)
+                    for c in conn.execute(
+                        f"SELECT c.id, c.title, b.title AS book_title FROM manuscript_chapters c "
+                        f"JOIN manuscript_books b ON b.id = c.book_id WHERE c.id IN ({placeholders})",
+                        tuple(chapter_ids),
+                    ).fetchall():
+                        d = dict(c)
+                        chapter_titles[d["id"]] = "%s — %s" % (d["book_title"], d["title"])
+            except Exception as exc:
+                errors.append("chapter titles: %s" % exc)
+                chapter_titles = {}
+
+            def describe(row):
+                if row["page_type"] == "member_section":
+                    if row["path"] == "/kwsnyderwriting":
+                        return "Library home"
+                    return "Section: " + row["path"].rsplit("/", 1)[-1].replace("-", " ").title()
+                if row["page_type"] == "member_post":
+                    return post_titles.get(row["content_id"]) or row["path"]
+                if row["page_type"] == "novel":
+                    return novel_titles.get(row["content_id"]) or row["path"]
+                if row["page_type"] == "chapter":
+                    return chapter_titles.get(row["content_id"]) or row["path"]
+                return row["path"]
+
+            for row in reads + blocked:
+                row["member_email"] = emails.get(row["member_id"]) if row.get("member_id") else None
+                row["content_label"] = describe(row)
+            top_readers = [{"email": emails.get(r["member_id"], "?"), "reads": int(r["n"])} for r in top_rows]
+
+            html = render_template(
+                "admin_member_reads.html",
+                tracking_since=tracking_since,
+                total_reads=total_reads,
+                total_blocked=total_blocked,
+                distinct_readers=distinct_readers,
+                reads=reads,
+                blocked=blocked,
+                top_readers=top_readers,
+            )
+            if errors:
+                # The template has no error slot; inject a visible banner instead.
+                banner = ('<p style="padding:12px;background:#F3D5D0;border:1px solid '
+                          '#B65B50;border-radius:6px;color:#6B2F29">Some readership '
+                          'numbers could not be loaded and are shown as 0: %s</p>'
+                          % "; ".join(errors))
+                html = html.replace("<h1>", banner + "<h1>", 1)
+            return html
+        finally:
+            conn.close()
     @app.get("/api/visitor-count")
     def visitor_count():
         # Public all-time distinct-visitor count, same definition as the
@@ -742,3 +1029,5 @@ def register(app):
             text = text.replace("Views by day", "Views by hour")
         response.set_data(text)
         return response
+
+    app._analytics_v3_registered = True

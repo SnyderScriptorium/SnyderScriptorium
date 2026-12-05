@@ -2,14 +2,14 @@ import os
 import re
 import time
 import threading
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from xml.sax.saxutils import escape as xml_escape
 
 import requests
 from flask import Blueprint, jsonify, make_response, redirect, render_template, request, session, url_for, abort
 
-from database import get_db, using_postgres, IntegrityError
+from database import get_db, using_postgres, IntegrityError, insert_and_get_id, db_transaction
 
 store_bp = Blueprint("store", __name__)
 _store_request_schema_ready = False
@@ -118,7 +118,7 @@ def ensure_store_tables():
         if using_postgres():
             statements = [
                 "CREATE TABLE IF NOT EXISTS store_categories (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE NOT NULL, date_created TEXT NOT NULL)",
-                "CREATE TABLE IF NOT EXISTS store_products (id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, slug TEXT UNIQUE NOT NULL, author TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', price_cents INTEGER NOT NULL DEFAULT 0, format TEXT NOT NULL DEFAULT 'Paperback', isbn TEXT NOT NULL DEFAULT '', cover_image_url TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT 'Books', language TEXT NOT NULL DEFAULT 'English', fulfillment_source TEXT NOT NULL DEFAULT 'Ingram Content Group', fulfillment_method TEXT NOT NULL DEFAULT 'Direct to Home', stock_quantity INTEGER NOT NULL DEFAULT 0, availability_status TEXT NOT NULL DEFAULT 'automatic', condition TEXT NOT NULL DEFAULT 'new', is_new_release INTEGER NOT NULL DEFAULT 0, is_kw_snyder INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'draft', date_created TEXT NOT NULL, date_updated TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS store_products (id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, slug TEXT UNIQUE NOT NULL, author TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', price_cents INTEGER NOT NULL DEFAULT 0, format TEXT NOT NULL DEFAULT 'Paperback', isbn TEXT NOT NULL DEFAULT '', cover_image_url TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT 'Books', language TEXT NOT NULL DEFAULT 'English', fulfillment_source TEXT NOT NULL DEFAULT 'Ingram Content Group', fulfillment_method TEXT NOT NULL DEFAULT 'Direct to Home', stock_quantity INTEGER NOT NULL DEFAULT 0, availability_status TEXT NOT NULL DEFAULT 'automatic', condition TEXT NOT NULL DEFAULT 'new', is_new_release INTEGER NOT NULL DEFAULT 0, is_kw_snyder INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'draft', sale_type TEXT NOT NULL DEFAULT 'one_time', date_created TEXT NOT NULL, date_updated TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS store_orders (id BIGSERIAL PRIMARY KEY, customer_name TEXT NOT NULL DEFAULT '', customer_email TEXT NOT NULL DEFAULT '', total_cents INTEGER NOT NULL DEFAULT 0, payment_status TEXT NOT NULL DEFAULT 'unpaid', order_status TEXT NOT NULL DEFAULT 'pending', provider TEXT NOT NULL DEFAULT '', provider_order_id TEXT NOT NULL DEFAULT '', ship_name TEXT NOT NULL DEFAULT '', ship_line1 TEXT NOT NULL DEFAULT '', ship_line2 TEXT NOT NULL DEFAULT '', ship_city TEXT NOT NULL DEFAULT '', ship_state TEXT NOT NULL DEFAULT '', ship_postal TEXT NOT NULL DEFAULT '', ship_country TEXT NOT NULL DEFAULT '', date_created TEXT NOT NULL, date_updated TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS store_order_items (id BIGSERIAL PRIMARY KEY, order_id BIGINT NOT NULL REFERENCES store_orders(id) ON DELETE CASCADE, product_id BIGINT NOT NULL REFERENCES store_products(id), quantity INTEGER NOT NULL DEFAULT 1, unit_price_cents INTEGER NOT NULL DEFAULT 0)",
                 "CREATE TABLE IF NOT EXISTS store_product_images (id BIGSERIAL PRIMARY KEY, product_id BIGINT NOT NULL REFERENCES store_products(id) ON DELETE CASCADE, image_url TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, date_created TEXT NOT NULL)",
@@ -127,7 +127,7 @@ def ensure_store_tables():
         else:
             statements = [
                 "CREATE TABLE IF NOT EXISTS store_categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, date_created TEXT NOT NULL)",
-                "CREATE TABLE IF NOT EXISTS store_products (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, slug TEXT UNIQUE NOT NULL, author TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', price_cents INTEGER NOT NULL DEFAULT 0, format TEXT NOT NULL DEFAULT 'Paperback', isbn TEXT NOT NULL DEFAULT '', cover_image_url TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT 'Books', language TEXT NOT NULL DEFAULT 'English', fulfillment_source TEXT NOT NULL DEFAULT 'Ingram Content Group', fulfillment_method TEXT NOT NULL DEFAULT 'Direct to Home', stock_quantity INTEGER NOT NULL DEFAULT 0, availability_status TEXT NOT NULL DEFAULT 'automatic', condition TEXT NOT NULL DEFAULT 'new', is_new_release INTEGER NOT NULL DEFAULT 0, is_kw_snyder INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'draft', date_created TEXT NOT NULL, date_updated TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS store_products (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, slug TEXT UNIQUE NOT NULL, author TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', price_cents INTEGER NOT NULL DEFAULT 0, format TEXT NOT NULL DEFAULT 'Paperback', isbn TEXT NOT NULL DEFAULT '', cover_image_url TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT 'Books', language TEXT NOT NULL DEFAULT 'English', fulfillment_source TEXT NOT NULL DEFAULT 'Ingram Content Group', fulfillment_method TEXT NOT NULL DEFAULT 'Direct to Home', stock_quantity INTEGER NOT NULL DEFAULT 0, availability_status TEXT NOT NULL DEFAULT 'automatic', condition TEXT NOT NULL DEFAULT 'new', is_new_release INTEGER NOT NULL DEFAULT 0, is_kw_snyder INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'draft', sale_type TEXT NOT NULL DEFAULT 'one_time', date_created TEXT NOT NULL, date_updated TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS store_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_name TEXT NOT NULL DEFAULT '', customer_email TEXT NOT NULL DEFAULT '', total_cents INTEGER NOT NULL DEFAULT 0, payment_status TEXT NOT NULL DEFAULT 'unpaid', order_status TEXT NOT NULL DEFAULT 'pending', provider TEXT NOT NULL DEFAULT '', provider_order_id TEXT NOT NULL DEFAULT '', ship_name TEXT NOT NULL DEFAULT '', ship_line1 TEXT NOT NULL DEFAULT '', ship_line2 TEXT NOT NULL DEFAULT '', ship_city TEXT NOT NULL DEFAULT '', ship_state TEXT NOT NULL DEFAULT '', ship_postal TEXT NOT NULL DEFAULT '', ship_country TEXT NOT NULL DEFAULT '', date_created TEXT NOT NULL, date_updated TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS store_order_items (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL REFERENCES store_orders(id) ON DELETE CASCADE, product_id INTEGER NOT NULL REFERENCES store_products(id), quantity INTEGER NOT NULL DEFAULT 1, unit_price_cents INTEGER NOT NULL DEFAULT 0)",
                 "CREATE TABLE IF NOT EXISTS store_product_images (id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL REFERENCES store_products(id) ON DELETE CASCADE, image_url TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, date_created TEXT NOT NULL)",
@@ -151,6 +151,7 @@ def ensure_store_tables():
                 "ALTER TABLE store_products ADD COLUMN IF NOT EXISTS condition_notes TEXT NOT NULL DEFAULT ''",
                 "ALTER TABLE store_products ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT ''",
                 "ALTER TABLE store_products ADD COLUMN IF NOT EXISTS genre TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE store_products ADD COLUMN IF NOT EXISTS sale_type TEXT NOT NULL DEFAULT 'one_time'",
                 "ALTER TABLE store_orders ADD COLUMN IF NOT EXISTS ship_name TEXT NOT NULL DEFAULT ''",
                 "ALTER TABLE store_orders ADD COLUMN IF NOT EXISTS ship_line1 TEXT NOT NULL DEFAULT ''",
                 "ALTER TABLE store_orders ADD COLUMN IF NOT EXISTS ship_line2 TEXT NOT NULL DEFAULT ''",
@@ -177,6 +178,7 @@ def ensure_store_tables():
                 ("condition_notes", "TEXT NOT NULL DEFAULT ''"),
                 ("notes", "TEXT NOT NULL DEFAULT ''"),
                 ("genre", "TEXT NOT NULL DEFAULT ''"),
+                ("sale_type", "TEXT NOT NULL DEFAULT 'one_time'"),
             ]:
                 if name not in existing:
                     migrations.append(f"ALTER TABLE store_products ADD COLUMN {name} {definition}")
@@ -230,10 +232,21 @@ def product_payload(data):
     if status not in ALLOWED_STATUS:
         raise ValueError("Invalid product status.")
 
+    # One-time sale: a single copy (or lot) that leaves the storefront once
+    # it sells out. Repeat seller: a title she restocks (e.g. a Dark Tower
+    # book she buys more of) — it stays listed as a backorder at zero stock.
+    sale_type = str(data.get("sale_type", "one_time") or "one_time").strip().lower()
+    if sale_type not in ("one_time", "repeat"):
+        raise ValueError("Sale type must be one-time or repeat seller.")
+
     raw_section = str(data.get("category", "")).strip()
     # Canonicalize known sections (case-insensitive); preserve any other
     # non-empty legacy value untouched; default blanks to Antique.
     section = canonical_section(raw_section) or raw_section or "Antique"
+
+    condition = str(data.get("condition", "new") or "new").strip().lower()
+    if condition not in ALLOWED_CONDITIONS:
+        raise ValueError("Invalid condition.")
 
     try:
         stock_quantity = int(str(data.get("stock_quantity", "1") or "1").strip())
@@ -257,11 +270,12 @@ def product_payload(data):
         "fulfillment_source": str(data.get("fulfillment_source", "In-house")).strip() or "In-house",
         "fulfillment_method": str(data.get("fulfillment_method", "Direct to Home")).strip() or "Direct to Home",
         "availability_status": str(data.get("availability_status", "automatic")).strip() or "automatic",
-        "condition": "used",
+        "condition": condition,
         "is_new_release": 0,
         "is_kw_snyder": 0,
         "stock_quantity": stock_quantity,
         "status": status,
+        "sale_type": sale_type,
         "publisher": str(data.get("publisher", "")).strip(),
         "publication_year": str(data.get("publication_year", "")).strip(),
         "edition": str(data.get("edition", "")).strip(),
@@ -306,11 +320,14 @@ def store_image_data(conn, data, mime):
 
     Returns the public /store/image/<id> URL.
     """
-    cur = conn.execute(
+    image_id = insert_and_get_id(
+        conn,
         "INSERT INTO store_images(data, mime, date_created) VALUES (?, ?, ?)",
         (bytes(data), mime, now_string()),
     )
-    return "/store/image/%d" % cur.lastrowid
+    if image_id is None:
+        raise ValueError("Could not save the image.")
+    return "/store/image/%d" % image_id
 
 
 def save_product_photo(conn, storage):
@@ -369,11 +386,21 @@ def _migrate_local_store_images(conn, limit=50):
         targets = []
         for table, column in (("store_products", "cover_image_url"),
                               ("store_product_images", "image_url")):
+            # Table/column names come from the hardcoded tuples above; the
+            # LIKE pattern is a bound parameter, never %-formatted into SQL.
             rows = conn.execute(
-                "SELECT id, %s AS url FROM %s WHERE %s LIKE '/static/store_images/%%%%'" % (column, table, column)
+                "SELECT id, %s AS url FROM %s WHERE %s LIKE ?" % (column, table, column),
+                ("/static/store_images/%",),
             ).fetchall()
             targets.extend((table, column, r["id"], r["url"]) for r in rows)
     except Exception:
+        # A failed SELECT leaves a Postgres transaction aborted; roll back
+        # so the seed-category INSERTs + commit that follow in
+        # ensure_store_tables can still run on this connection.
+        try:
+            conn.rollback()
+        except Exception:
+            pass
         return 0
     for table, column, row_id, url in targets:
         if migrated >= limit:
@@ -453,22 +480,32 @@ def add_gallery_photos(conn, product_id, slug):
         except ValueError as exc:
             warnings.append(str(exc))
             continue
-        if using_postgres():
-            # Older imports can leave the BIGSERIAL sequence behind the actual
-            # highest image id. Repair it immediately before the insert so a
-            # new book can never fail with a duplicate store_product_images id.
+        try:
+            if using_postgres():
+                # Older imports can leave the BIGSERIAL sequence behind the actual
+                # highest image id. Repair it immediately before the insert so a
+                # new book can never fail with a duplicate store_product_images id.
+                conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext('snyderscriptorium_store_product_images_sequence'))"
+                )
+                conn.execute(
+                    "SELECT setval(pg_get_serial_sequence('store_product_images', 'id'), "
+                    "COALESCE((SELECT MAX(id) FROM store_product_images), 0), "
+                    "CASE WHEN COALESCE((SELECT MAX(id) FROM store_product_images), 0) > 0 THEN true ELSE false END)"
+                )
             conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtext('snyderscriptorium_store_product_images_sequence'))"
+                "INSERT INTO store_product_images(product_id, image_url, position, date_created) VALUES (?, ?, ?, ?)",
+                (product_id, url, position, now_string()),
             )
-            conn.execute(
-                "SELECT setval(pg_get_serial_sequence('store_product_images', 'id'), "
-                "COALESCE((SELECT MAX(id) FROM store_product_images), 0), "
-                "CASE WHEN COALESCE((SELECT MAX(id) FROM store_product_images), 0) > 0 THEN true ELSE false END)"
-            )
-        conn.execute(
-            "INSERT INTO store_product_images(product_id, image_url, position, date_created) VALUES (?, ?, ?, ?)",
-            (product_id, url, position, now_string()),
-        )
+        except Exception:
+            # A failed setval/INSERT aborts the whole Postgres transaction;
+            # roll back so the caller's connection is usable again instead
+            # of poisoning the admin create/update flow.
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            raise
         position += 1
     return warnings
 
@@ -479,6 +516,15 @@ def row_to_dict(row):
     item["is_new_release"] = bool(item.get("is_new_release"))
     item["is_kw_snyder"] = bool(item.get("is_kw_snyder"))
     item["genre"] = item.get("genre") or ""
+    # Sale type: 'one_time' (default — leaves the storefront when it sells
+    # out) or 'repeat' (restocked title — stays listed as a backorder at
+    # zero stock). Older rows predate the column and read as one-time.
+    item["sale_type"] = (item.get("sale_type") or "one_time").strip().lower()
+    if item["sale_type"] not in ("one_time", "repeat"):
+        item["sale_type"] = "one_time"
+    item["backorder"] = bool(
+        item["sale_type"] == "repeat" and int(item.get("stock_quantity") or 0) <= 0
+    )
     # Strict storefront section: Antique, Vintage, Used, New, or None (All Books only).
     item["section"] = canonical_section(item.get("category"))
     return item
@@ -518,7 +564,7 @@ def active_products(conn):
                WHERE page_type = 'store_book' AND category = 'store'
                GROUP BY content_id
            ) v ON v.content_id = p.id
-           WHERE p.status = 'active' AND p.stock_quantity > 0
+           WHERE p.status = 'active' AND (p.stock_quantity > 0 OR p.sale_type = 'repeat')
            ORDER BY LOWER(p.title), p.id"""
     ).fetchall()
 
@@ -538,11 +584,11 @@ def _request_photo():
     return None
 
 
-PRODUCT_COLUMNS = ("title, slug, author, description, price_cents, format, isbn, cover_image_url, category, genre, language, fulfillment_source, fulfillment_method, stock_quantity, availability_status, condition, is_new_release, is_kw_snyder, status, publisher, publication_year, edition, condition_notes, notes, date_created, date_updated")
+PRODUCT_COLUMNS = ("title, slug, author, description, price_cents, format, isbn, cover_image_url, category, genre, language, fulfillment_source, fulfillment_method, stock_quantity, availability_status, condition, is_new_release, is_kw_snyder, status, publisher, publication_year, edition, condition_notes, notes, sale_type, date_created, date_updated")
 
 
 def _product_values(product):
-    return (product["title"], product["slug"], product["author"], product["description"], product["price_cents"], product["format"], product["isbn"], product["cover_image_url"], product["category"], product["genre"], product["language"], product["fulfillment_source"], product["fulfillment_method"], product["stock_quantity"], product["availability_status"], product["condition"], product["is_new_release"], product["is_kw_snyder"], product["status"], product["publisher"], product["publication_year"], product["edition"], product["condition_notes"], product["notes"])
+    return (product["title"], product["slug"], product["author"], product["description"], product["price_cents"], product["format"], product["isbn"], product["cover_image_url"], product["category"], product["genre"], product["language"], product["fulfillment_source"], product["fulfillment_method"], product["stock_quantity"], product["availability_status"], product["condition"], product["is_new_release"], product["is_kw_snyder"], product["status"], product["publisher"], product["publication_year"], product["edition"], product["condition_notes"], product["notes"], product["sale_type"])
 
 
 @store_bp.route("/store")
@@ -678,7 +724,7 @@ def public_products():
         return redirect(url_for("the_hearth"))
     conn = get_db()
     rows = conn.execute(
-        "SELECT * FROM store_products WHERE status = 'active' AND stock_quantity > 0 ORDER BY LOWER(title), id"
+        "SELECT * FROM store_products WHERE status = 'active' AND (stock_quantity > 0 OR sale_type = 'repeat') ORDER BY LOWER(title), id"
     ).fetchall()
     conn.close()
     return jsonify([public_dict(row) for row in rows])
@@ -1035,11 +1081,17 @@ def admin_create_product():
             counter += 1
         product["slug"] = slug
         timestamp = now_string()
-        cursor = conn.execute(
-            f"INSERT INTO store_products({PRODUCT_COLUMNS}) VALUES ({', '.join(['?'] * 26)})",
+        new_id = insert_and_get_id(
+            conn,
+            f"INSERT INTO store_products({PRODUCT_COLUMNS}) VALUES ({', '.join(['?'] * 27)})",
             _product_values(product) + (timestamp, timestamp),
         )
-        new_id = cursor.lastrowid
+        if new_id is None:
+            # No row was inserted — never attach photos/gallery rows to a
+            # NULL product id; fail the save instead.
+            conn.rollback()
+            conn.close()
+            return jsonify({"error": "Could not save the book due to a database error. Please try again."}), 500
         photo_warning = None
         photo = _request_photo()
         if photo:
@@ -1146,8 +1198,8 @@ def admin_update_product(product_id):
         return jsonify({"error": str(exc)}), 400
     try:
         conn.execute(
-            "UPDATE store_products SET title = ?, slug = ?, author = ?, description = ?, price_cents = ?, format = ?, isbn = ?, cover_image_url = ?, category = ?, genre = ?, language = ?, fulfillment_source = ?, fulfillment_method = ?, stock_quantity = ?, availability_status = ?, condition = ?, is_new_release = ?, is_kw_snyder = ?, status = ?, publisher = ?, publication_year = ?, edition = ?, condition_notes = ?, notes = ?, date_updated = ? WHERE id = ?",
-            _product_values(product)[0:19] + _product_values(product)[19:24] + (now_string(), product_id),
+            "UPDATE store_products SET title = ?, slug = ?, author = ?, description = ?, price_cents = ?, format = ?, isbn = ?, cover_image_url = ?, category = ?, genre = ?, language = ?, fulfillment_source = ?, fulfillment_method = ?, stock_quantity = ?, availability_status = ?, condition = ?, is_new_release = ?, is_kw_snyder = ?, status = ?, publisher = ?, publication_year = ?, edition = ?, condition_notes = ?, notes = ?, sale_type = ?, date_updated = ? WHERE id = ?",
+            _product_values(product)[0:19] + _product_values(product)[19:25] + (now_string(), product_id),
         )
         photo_warning = None
         photo = _request_photo()
@@ -1257,15 +1309,56 @@ SHIPPING_FIRST_BOOK_CENTS = 447
 SHIPPING_EXTRA_BOOK_CENTS = 75
 
 
-def shipping_cents(total_qty):
-    """Media Mail shipping for an order holding total_qty books."""
+def shipping_cents(total_qty, promo_code=None, on_date=None):
+    """Media Mail shipping for an order holding total_qty books.
+
+    A valid promo code zeroes shipping (see below). Validation is
+    server-side and re-checked at checkout time — the browser never
+    decides what shipping costs."""
     try:
         qty = int(total_qty or 0)
     except (TypeError, ValueError):
         qty = 0
     if qty < 1:
         return 0
+    if promo_code_valid(promo_code, on_date):
+        return 0
     return SHIPPING_FIRST_BOOK_CENTS + SHIPPING_EXTRA_BOOK_CENTS * (qty - 1)
+
+
+# Secret promo for market business cards: code SHIP = free Media Mail
+# shipping from Nov 9, 2026 through Dec 1, 2026, inclusive. Dates are
+# Eastern. Outside the window the code does nothing. No banner advertises
+# it — the code travels on the cards only.
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:  # pragma: no cover - very old Python
+    ZoneInfo = None
+
+PROMO_FREE_SHIPPING_CODE = "SHIP"
+PROMO_FREE_SHIPPING_START = date(2026, 11, 9)
+PROMO_FREE_SHIPPING_END = date(2026, 12, 1)
+
+
+def _promo_today():
+    if ZoneInfo is not None:
+        try:
+            return datetime.now(ZoneInfo("America/New_York")).date()
+        except Exception:
+            pass
+    return date.today()
+
+
+def promo_free_shipping_active(on_date=None):
+    """True only inside the Nov 9 – Dec 1, 2026 promo window."""
+    day = on_date or _promo_today()
+    return PROMO_FREE_SHIPPING_START <= day <= PROMO_FREE_SHIPPING_END
+
+
+def promo_code_valid(code, on_date=None):
+    """True only for code SHIP inside the promo window."""
+    return (str(code or "").strip().upper() == PROMO_FREE_SHIPPING_CODE
+            and promo_free_shipping_active(on_date))
 
 
 # --- PayPal checkout ------------------------------------------------------
@@ -1376,20 +1469,22 @@ def paypal_start_checkout():
     if price_cents < 1:
         conn.close()
         return jsonify({"error": "That book has no price set."}), 409
-    ship_cents = shipping_cents(1)
+    ship_cents = shipping_cents(1, _get_promo_code())
     total_cents = price_cents + ship_cents
     now = now_string()
-    cursor = conn.execute(
-        "INSERT INTO store_orders (customer_name, customer_email, total_cents, payment_status, order_status, provider, provider_order_id, date_created, date_updated)"
-        " VALUES (?, ?, ?, 'unpaid', 'pending', 'paypal', '', ?, ?)",
-        ("", "", total_cents, now, now),
-    )
-    local_order_id = cursor.lastrowid
-    conn.execute(
-        "INSERT INTO store_order_items (order_id, product_id, quantity, unit_price_cents) VALUES (?, ?, 1, ?)",
-        (local_order_id, product_id, price_cents),
-    )
-    conn.commit()
+    with db_transaction(conn):
+        local_order_id = insert_and_get_id(
+            conn,
+            "INSERT INTO store_orders (customer_name, customer_email, total_cents, payment_status, order_status, provider, provider_order_id, date_created, date_updated)"
+            " VALUES (?, ?, ?, 'unpaid', 'pending', 'paypal', '', ?, ?)",
+            ("", "", total_cents, now, now),
+        )
+        if local_order_id is None:
+            raise ValueError("Could not create the order.")
+        conn.execute(
+            "INSERT INTO store_order_items (order_id, product_id, quantity, unit_price_cents) VALUES (?, ?, 1, ?)",
+            (local_order_id, product_id, price_cents),
+        )
     base = request.host_url.rstrip("/")
     try:
         resp = paypal_request("POST", "/v2/checkout/orders", {
@@ -1561,14 +1656,21 @@ def _send_order_notification(conn, local_order_id):
         return False
 
 
-def _notify_inbox_order(conn, local_order_id):
+def _notify_inbox_order(local_order_id):
     """Drop a 'new order' message into the admin inbox when an order is captured.
 
     Credential-free companion to the email packing slip: the admin inbox's
     unread badge fires the moment this lands, no SMTP setup needed.
     Never raises: a notification failure must not break checkout.
+
+    Runs on its OWN fresh connection: it is called after the paid-order
+    commit, and a failure on the shared order connection would poison it
+    and make the return handler's next SELECT die — telling the buyer
+    their payment failed when PayPal already captured it.
     """
+    conn = None
     try:
+        conn = get_db()
         row = conn.execute("SELECT * FROM store_orders WHERE id = ?", (local_order_id,)).fetchone()
         if not row:
             return False
@@ -1613,6 +1715,9 @@ def _notify_inbox_order(conn, local_order_id):
     except Exception as exc:
         print("[store] inbox order notification failed: %r" % (exc,), flush=True)
         return False
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 def _capture_paypal_order(conn, local_order_id, paypal_order_id):
@@ -1705,10 +1810,13 @@ def _capture_paypal_order(conn, local_order_id, paypal_order_id):
             " date_updated = ? WHERE id = ?",
             (quantity, quantity, now, item.get("product_id")),
         )
+    # A sold-out one-time book leaves the storefront: archive it so it stops
+    # listing. A sold-out repeat seller stays active as a backorder — she
+    # restocks it, so it must never be archived for hitting zero stock.
     conn.execute(
         "UPDATE store_products SET status = 'archived', date_updated = ?"
         " WHERE id IN (SELECT product_id FROM store_order_items WHERE order_id = ?)"
-        " AND stock_quantity <= 0 AND status = 'active'",
+        " AND stock_quantity <= 0 AND status = 'active' AND sale_type <> 'repeat'",
         (now, local_order_id),
     )
     conn.commit()
@@ -1719,7 +1827,7 @@ def _capture_paypal_order(conn, local_order_id, paypal_order_id):
         # undo or break checkout.
         print("[store] order notification failed: %r" % (exc,), flush=True)
     try:
-        _notify_inbox_order(conn, local_order_id)
+        _notify_inbox_order(local_order_id)
     except Exception as exc:
         print("[store] inbox order notification failed: %r" % (exc,), flush=True)
     return True, None
@@ -1818,13 +1926,21 @@ def _save_cart(cart):
     session["store_cart"] = cart
 
 
+def _get_promo_code():
+    """The session promo code, if any. Re-validated wherever money is computed."""
+    code = session.get("store_promo_code")
+    return code if isinstance(code, str) else ""
+
+
 def _cart_line_items(conn, cart):
     """Build priced line items for a cart dict.
 
     Returns (lines, subtotal_cents, usable_cart). Lines are dicts with
-    id/title/price_cents/qty/cover_image_url/line_total_cents. Products that
-    vanished, went inactive, or hit zero stock are dropped from usable_cart
-    (and quantities are capped at stock). Callers re-save usable_cart.
+    id/title/price_cents/qty/cover_image_url/line_total_cents/backorder.
+    Products that vanished, went inactive, or hit zero stock are dropped
+    from usable_cart (and quantities are capped at stock) — except repeat
+    sellers, which stay in the cart at any quantity as backorders, even at
+    zero stock, because she restocks them. Callers re-save usable_cart.
     """
     lines = []
     usable = {}
@@ -1839,9 +1955,11 @@ def _cart_line_items(conn, cart):
         if product.get("status") != "active":
             continue
         stock = int(product.get("stock_quantity") or 0)
-        if stock < 1:
+        is_repeat = product.get("sale_type") == "repeat"
+        backorder = bool(is_repeat and stock < 1)
+        if stock < 1 and not is_repeat:
             continue
-        qty = min(int(qty), stock)
+        qty = int(qty) if is_repeat else min(int(qty), stock)
         usable[pid] = qty
         line_total = int(product.get("price_cents") or 0) * qty
         subtotal_cents += line_total
@@ -1853,6 +1971,7 @@ def _cart_line_items(conn, cart):
             "qty": qty,
             "line_total_cents": line_total,
             "cover_image_url": product.get("cover_image_url") or "",
+            "backorder": backorder,
         })
     return lines, subtotal_cents, usable
 
@@ -1879,14 +1998,38 @@ def api_cart():
     finally:
         conn.close()
     count = sum(usable.values())
-    ship_cents = shipping_cents(count)
+    promo_code = _get_promo_code()
+    ship_cents = shipping_cents(count, promo_code)
     return jsonify({
         "items": lines,
         "subtotal_cents": subtotal_cents,
         "shipping_cents": ship_cents,
         "total_cents": subtotal_cents + ship_cents,
         "count": count,
+        "promo_code": promo_code if promo_code_valid(promo_code) else "",
+        "promo_applied": promo_code_valid(promo_code),
     })
+
+
+@store_bp.route("/api/store/cart/promo", methods=["POST"])
+def api_cart_promo():
+    """Apply (or clear) a promo code, stored in the session.
+
+    Validation is server-side and re-checked at checkout time, so a code
+    applied inside the window cannot leak free shipping outside it."""
+    if not STORE_VISIBLE:
+        return jsonify({"error": "The store is not available."}), 404
+    data = _request_data()
+    code = (data.get("code") or "").strip()
+    if not code:
+        session.pop("store_promo_code", None)
+        return jsonify({"applied": False, "promo_code": ""})
+    if code.upper() == PROMO_FREE_SHIPPING_CODE and not promo_free_shipping_active():
+        return jsonify({"error": "Code SHIP runs Nov 9 – Dec 1, 2026."}), 400
+    if code.upper() != PROMO_FREE_SHIPPING_CODE:
+        return jsonify({"error": "That code isn't recognized."}), 400
+    session["store_promo_code"] = PROMO_FREE_SHIPPING_CODE
+    return jsonify({"applied": True, "promo_code": PROMO_FREE_SHIPPING_CODE})
 
 
 @store_bp.route("/api/store/cart/add", methods=["POST"])
@@ -1917,20 +2060,25 @@ def api_cart_add():
         return jsonify({"error": "That book is no longer available."}), 404
     product = row_to_dict(row)
     stock = int(product.get("stock_quantity") or 0)
-    if stock < 1:
+    # Repeat sellers are restocked titles: a buyer may order them even at
+    # zero stock (a backorder) and in any quantity — she buys more to cover
+    # it. One-time books still stop at zero stock.
+    is_repeat = product.get("sale_type") == "repeat"
+    if stock < 1 and not is_repeat:
         return jsonify({"error": "That book is out of stock."}), 409
     if int(product.get("price_cents") or 0) < 1:
         return jsonify({"error": "That book has no price set."}), 409
     cart = _get_cart()
     pid = str(product_id)
     requested = cart.get(pid, 0) + quantity
-    new_qty = min(requested, stock)
+    new_qty = requested if is_repeat else min(requested, stock)
     cart[pid] = new_qty
     _save_cart(cart)
     return jsonify({
         "count": sum(cart.values()),
         "quantity": new_qty,
         "capped": new_qty < requested,
+        "backorder": bool(is_repeat and stock < 1),
     })
 
 
@@ -1973,21 +2121,23 @@ def api_cart_checkout():
         conn.close()
         return jsonify({"error": "Your cart has no priced items."}), 409
     total_qty = sum(line["qty"] for line in lines)
-    ship_cents = shipping_cents(total_qty)
+    ship_cents = shipping_cents(total_qty, _get_promo_code())
     total_cents = subtotal_cents + ship_cents
     now = now_string()
-    cursor = conn.execute(
-        "INSERT INTO store_orders (customer_name, customer_email, total_cents, payment_status, order_status, provider, provider_order_id, date_created, date_updated)"
-        " VALUES (?, ?, ?, 'unpaid', 'pending', 'paypal', '', ?, ?)",
-        ("", "", total_cents, now, now),
-    )
-    local_order_id = cursor.lastrowid
-    for line in lines:
-        conn.execute(
-            "INSERT INTO store_order_items (order_id, product_id, quantity, unit_price_cents) VALUES (?, ?, ?, ?)",
-            (local_order_id, line["id"], line["qty"], line["price_cents"]),
+    with db_transaction(conn):
+        local_order_id = insert_and_get_id(
+            conn,
+            "INSERT INTO store_orders (customer_name, customer_email, total_cents, payment_status, order_status, provider, provider_order_id, date_created, date_updated)"
+            " VALUES (?, ?, ?, 'unpaid', 'pending', 'paypal', '', ?, ?)",
+            ("", "", total_cents, now, now),
         )
-    conn.commit()
+        if local_order_id is None:
+            raise ValueError("Could not create the order.")
+        for line in lines:
+            conn.execute(
+                "INSERT INTO store_order_items (order_id, product_id, quantity, unit_price_cents) VALUES (?, ?, ?, ?)",
+                (local_order_id, line["id"], line["qty"], line["price_cents"]),
+            )
     if len(lines) == 1:
         description = lines[0]["title"]
     else:
