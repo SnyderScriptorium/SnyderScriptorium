@@ -1,7 +1,6 @@
 import hashlib
 import re
 import sys
-import uuid
 from flask import request, session, g
 from analytics_common import classify_path, traffic_source_label, is_spam_referrer
 from database import get_db
@@ -19,10 +18,12 @@ PUBLIC_CATEGORIES = {
     'kwsnyderwriting': 'K. W. Snyder Writing',
 }
 
-# Known crawlers, bots, link-preview clients, and monitoring agents should be
-# allowed to visit the site normally, but must not inflate human-view analytics.
+# Exclude known crawlers, link-preview fetchers, uptime monitors, and common
+# scripted HTTP clients from human pageview counts. This is a practical filter,
+# not proof that every remaining request is a human.
 BOT_RE = re.compile(
-    r'(?:bot|crawler|spider|slurp|google-extended|googleother|bingpreview|bingbot|yandex|baiduspider|duckduckbot|facebookexternalhit|facebot|twitterbot|linkedinbot|pinterestbot|embedly|quora link preview|whatsapp|telegrambot|applebot|semrush|ahrefs|mj12bot|dotbot|petalbot|bytespider|gptbot|claudebot|anthropic|perplexity|headlesschrome|lighthouse|pagespeed|uptimerobot|statuscake|pingdom|site24x7)', re.I
+    r'(?:bot|crawler|spider|slurp|google-extended|googleother|googlebot|google-inspectiontool|adsbot-google|bingpreview|bingbot|yandex|baiduspider|duckduckbot|facebookexternalhit|facebot|twitterbot|linkedinbot|pinterestbot|embedly|quora link preview|whatsapp|telegrambot|applebot|semrush|ahrefs|mj12bot|dotbot|petalbot|bytespider|amazonbot|gptbot|claudebot|anthropic|perplexity|cohere-ai|meta-externalagent|meta-externalfetcher|headlesschrome|lighthouse|pagespeed|uptimerobot|statuscake|pingdom|site24x7|curl/|wget/|python-requests|python-urllib|go-http-client|java/|okhttp|scrapy|httpx|aiohttp)',
+    re.I
 )
 
 
@@ -46,16 +47,12 @@ def _visitor_key():
     ck = request.cookies.get('snyder_visitor_key')
     if ck:
         return ck
-    # No cookie: reuse one key for the whole request so the tracked pageview
-    # and the Set-Cookie header agree. Previously they minted two different
-    # UUIDs, double-counting every cookie-keeping human.
+    # Reuse one key for the tracked pageview and Set-Cookie header.
     gk = getattr(g, '_snyder_visitor_key', None)
     if gk:
         return gk
-    # Cookieless client: stable IP+UA fingerprint instead of a fresh UUID per
-    # hit, so scrapers and cookie-blockers count as one visitor, not one per
-    # pageview. (Rare NAT collisions may slightly undercount; far more
-    # accurate than the old behavior.)
+    # Cookieless clients are grouped by IP+UA. This is approximate and may
+    # merge people sharing a network or split visitors whose IP/UA changes.
     raw = _client_ip() + '|' + (request.headers.get('User-Agent', '') or '')
     gk = 'fp-' + hashlib.sha256(raw.encode('utf-8', 'ignore')).hexdigest()[:32]
     g._snyder_visitor_key = gk
@@ -100,6 +97,27 @@ def _is_trackable_page(path):
     return True
 
 
+def _eligible_public_html_request(response):
+    """Only count a successful, public HTML page load—not every HTTP request."""
+    path = request.path or '/'
+    if request.method != 'GET':
+        return False
+    if response.status_code != 200 or response.mimetype != 'text/html':
+        return False
+    if path.startswith(('/static/', '/api/', '/admin')):
+        return False
+    if not _is_trackable_page(path):
+        return False
+    if session.get('admin_logged_in') is True:
+        return False
+    user_agent = request.headers.get('User-Agent', '')
+    if not user_agent or BOT_RE.search(user_agent):
+        return False
+    if is_spam_referrer(request.referrer or ''):
+        return False
+    return True
+
+
 def register(app):
     # Idempotent: wsgi import-time boot and gunicorn post_worker_init run
     # the same registration sequence on the same app object. Re-registering
@@ -108,41 +126,27 @@ def register(app):
     if getattr(app, "_canonical_analytics_registered", False):
         return
 
-    @app.before_request
-    def canonical_analytics_tracker():
+    # Record pageviews after Flask has generated the response. This prevents
+    # redirects, 404/500 pages, POST actions, JSON/API responses, and
+    # maintenance pages from inflating human pageview totals.
+    @app.after_request
+    def canonical_analytics_tracker(response):
+        if not _eligible_public_html_request(response):
+            return response
+
         path = request.path
-        if path.startswith(('/static/', '/api/', '/admin')):
-            return None
-        if not _is_trackable_page(path):
-            return None
-
-        # Admins should be able to browse/test the public site without
-        # polluting human visitor analytics. This does NOT affect public
-        # visitors or prevent search engines from crawling/indexing pages.
-        if session.get('admin_logged_in') is True:
-            return None
-
-        # Do not block these clients. They still receive the normal page and
-        # can index/crawl it; we simply exclude them from human analytics.
-        user_agent = request.headers.get('User-Agent', '')
-        if not user_agent or BOT_RE.search(user_agent):
-            return None
-
         page_type, category, content_id = _classify(path)
         if category == 'kwsnyderwriting':
-            # Private-library traffic is recorded in after_request, once
-            # the server has decided the request: a 200 to an authorized
-            # member is a read, a redirect to the membership/login page is
-            # a blocked attempt. Recording here, in before_request, would
-            # count attempts that never returned content and could never
-            # carry a member id on blocked rows.
-            return None
+            # Private-library traffic is recorded in after_request by
+            # canonical_analytics_member_reads, once the server has decided
+            # the request: a 200 to an authorized member is a read, a
+            # redirect to the membership/login page is a blocked attempt.
+            # Recording it here would count attempts that never returned
+            # content and could never carry a member id on blocked rows.
+            return response
 
         visitor_key = _visitor_key()
         referrer = request.referrer or ''
-        # Referrer-spam bots: never record the view at all.
-        if is_spam_referrer(referrer):
-            return None
         utm_source = (request.args.get('utm_source') or '').strip()[:64]
         conn = None
         try:
@@ -162,6 +166,8 @@ def register(app):
                     conn.close()
                 except Exception:
                     pass
+
+        return response
 
     @app.after_request
     def canonical_analytics_member_reads(response):

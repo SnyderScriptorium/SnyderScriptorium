@@ -43,11 +43,8 @@ def boot_app(flask_app):
     from analytics_dashboard_v3 import register as register_analytics_v3
     register_analytics_v3(flask_app)
 
-    # Apply the live storefront analytics corrections after the dashboard
-    # routes exist. This keeps the shared dashboard intact while making
-    # Store metrics fresh and book-level reporting reliable.
-    # (FOLLOW-UP: fold this patch into analytics_dashboard_v3.py.)
-    import store_analytics_patch  # noqa: F401,E402
+    # Store analytics corrections now live in analytics_dashboard_v3.py
+    # and store.py (PR #5 folded the runtime patch in); no patch import.
 
     from draft_request_guard import register as register_draft_guard
     if not getattr(flask_app, "_draft_guard_registered", False):
