@@ -161,7 +161,7 @@ def member_required(view):
 
 
 def category_label(category):
-    return {"curations": "Book Curations", "reviews": "Book Reviews", "curiosity": "Curiosity Cabinet", "kwsnyderwriting": "K. W. Snyder Writing", "kw_short_stories": "Short Stories", "kw_poems": "Poems", "kw_vignettes": "Vignettes"}.get(category, "Site Page")
+    return {"journalism": "Journalism", "curations": "Book Curations", "reviews": "Book Reviews", "curiosity": "Curiosity Cabinet", "kwsnyderwriting": "K. W. Snyder Writing", "kw_short_stories": "Short Stories", "kw_poems": "Poems", "kw_vignettes": "Vignettes"}.get(category, "Site Page")
 
 
 def is_kw_domain():
@@ -268,7 +268,8 @@ def go_redirect(source):
 _SITE_PAGES = [
     {"url": "/", "title": "The Hearth", "keywords": "home homepage welcome"},
     {"url": "/about", "title": "About", "keywords": "about who is k.w. snyder story"},
-    {"url": "/blog", "title": "The Blog", "keywords": "blog posts essays writing"},
+    {"url": "/blog", "title": "The Journal", "keywords": "journal publication writing articles essays nonfiction"},
+    {"url": "/blog/journalism", "title": "Journalism", "keywords": "journalism reporting local news features nonfiction articles"},
     {"url": "/blog/bookreviews", "title": "Book Reviews", "keywords": "book reviews review"},
     {"url": "/blog/bookcurations", "title": "Book Curations", "keywords": "curations lists recommendations"},
     {"url": "/blog/curiosity_cabinet", "title": "Curiosity Cabinet", "keywords": "curiosity cabinet oddities"},
@@ -378,6 +379,11 @@ def public_category(category, template):
                            page=page, pages=pages, total=total)
 
 
+@app.route("/blog/journalism")
+def journalism():
+    return public_category("journalism", "blog_templates/journalism.html")
+
+
 @app.route("/blog/bookcurations")
 def book_curations():
     return public_category("curations", "blog_templates/book_curations.html")
@@ -417,6 +423,7 @@ def sitemap_blog():
     ).fetchall()
     conn.close()
     urls = [url_for("the_blog", _external=True),
+            url_for("journalism", _external=True),
             url_for("book_curations", _external=True),
             url_for("bookreviews", _external=True),
             url_for("curiosity_cabinet", _external=True)]
