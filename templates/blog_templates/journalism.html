@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Journalism — Snyder Scriptorium{% endblock %}
+{% block meta_description %}Reported stories, local coverage, features, and carefully researched nonfiction from Snyder Scriptorium.{% endblock %}
+{% block content %}
+<section class="blog-page">
+  <div class="page-heading"><h1>Journalism</h1><p>Reported stories, local coverage, features, and carefully researched nonfiction.</p></div>
+  <div class="blog-feed">
+    {% for post in posts %}
+    <a class="blog-block" href="{{ url_for('view_post', post_id=post['id']) }}">
+      <h2>{{ post['title'] }}</h2>
+      <p class="private-label">{{ post['date_published'] }}</p>
+      <p>{{ post['content']|striptags|truncate(180, True, '…') }}</p>
+    </a>
+    {% else %}
+    <p class="private-label">No journalism articles have been published yet.</p>
+    {% endfor %}
+  </div>
+  {% if pages > 1 %}
+  <nav class="blog-pager" aria-label="Page navigation">
+    {% if page > 1 %}<a class="blog-pager-btn" href="{{ url_for(request.endpoint, page=page - 1) }}">← Previous</a>{% endif %}
+    <span class="blog-pager-info">Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a class="blog-pager-btn" href="{{ url_for(request.endpoint, page=page + 1) }}">Next →</a>{% endif %}
+  </nav>
+  {% endif %}
+</section>
+{% endblock %}
