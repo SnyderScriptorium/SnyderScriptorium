@@ -31,3 +31,15 @@
 @media(max-width:815px){.hearth-hero-panel{grid-template-columns:1fr}.hearth-hero-image{height:clamp(165px,39vw,275px);min-height:0;max-height:none}.hearth-hero-copy{padding:22px}}
 @media(max-width:760px){.site-shell{width:calc(100% - 24px);display:block}.hearth-masthead{padding:16px 0 12px;margin:0 0 9px}.hearth-wordmark{font-size:clamp(1.45rem,6vw,2.2rem)}.hearth-wordmark .hearth-imprint{font-size:.56rem}.hearth-cart{padding:6px 9px}.hearth-rail{margin-bottom:12px}.hearth-disclosure{padding:0;background:transparent;border:0}.hearth-disclosure summary{display:inline-flex;list-style:none;cursor:pointer}.hearth-disclosure summary::-webkit-details-marker{display:none}.hearth-disclosure[open] .hearth-links{margin:8px 0 0;background:#f3e7cb;padding:6px;border:1px solid var(--hearth-gold);border-radius:5px}.hearth-menu-mark{width:17px;height:12px;border-top:2px solid;border-bottom:2px solid;position:relative}.hearth-menu-mark::after{content:"";position:absolute;top:3px;left:0;right:0;border-top:2px solid}.hearth-books{grid-template-columns:repeat(2,minmax(0,1fr))}.hearth-news{grid-template-columns:1fr;gap:10px}}
 @media(max-width:460px){.hearth-writing,.hearth-journal-grid{grid-template-columns:1fr}.hearth-hero-copy h1{font-size:2.45rem}.hearth-section-head>a{font-size:.95rem}.site-shell>.site-main:not(.hearth-main){padding:16px}}
+
+/* Carry the Hearth's colors and surface treatments into the services page. */
+.site-shell .services-page { --service-paper: var(--hearth-paper); }
+.services-hero { margin: 0 0 20px; padding: clamp(20px, 4vw, 39px); border-radius: 7px; text-align: left; color: #FCF2DE; background: var(--hearth-forest); }
+.services-hero .hearth-imprint { color: #F2CA94; margin: 0 0 6px; }
+.services-hero h1 { color: inherit; font-size: clamp(2.45rem, 4.4vw, 3.5rem); font-weight: 600; line-height: 1.05; }
+.services-page .services-hero p:not(.hearth-imprint) { margin: 0; font: 1rem/1.5 Georgia, serif; }
+.site-shell .service-card { border-color: var(--hearth-gold); }
+.site-shell :is(.service-card h2, .service-card .service-price, .service-request-section h1, .service-request-section h2) { color: var(--hearth-forest); }
+.site-shell .service-card-cta { background: #F3E7CB; }
+.site-shell :is(.service-button, .inbox-form button) { min-height: 44px; display: inline-flex; align-items: center; background: var(--hearth-forest); border-color: var(--hearth-forest); color: #FFF7E8; font: 600 .9rem/1.35 system-ui,sans-serif; }
+@media(max-width:460px){ .services-hero { padding: 20px; } }
