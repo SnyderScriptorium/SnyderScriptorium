@@ -18,171 +18,66 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=20261210-1">
     <link rel="manifest" href="/manifest.webmanifest">
 
-    <style>
-        /* Global header centering override: the title and every navigation link use the same center axis. */
-        .site-header {
-            width: 100% !important;
-            max-width: 1100px !important;
-            margin: 0 auto !important;
-            padding: 24px 20px 0 !important;
-            display: flex !important;
-            flex-direction: column !important;
-            align-items: center !important;
-            justify-content: center !important;
-            text-align: center !important;
-        }
-        .site-title {
-            width: 100% !important;
-            margin: 0 auto !important;
-            text-align: center !important;
-        }
-        .site-title h1 {
-            width: 100% !important;
-            margin: 0 auto !important;
-            text-align: center !important;
-        }
-        .site-navigation {
-            width: 100% !important;
-            max-width: 1100px !important;
-            margin: 0 auto !important;
-            text-align: center !important;
-        }
-
-        /* Hearth only: give the page title a clear 60px minimum gap before navigation. */
-        body:has(.hearth-page) .site-navigation {
-            margin-top: 60px !important;
-        }
-
-        .site-navigation > ul {
-            width: 100% !important;
-            margin: 0 auto !important;
-            padding: 0 !important;
-            display: flex !important;
-            justify-content: center !important;
-            align-items: center !important;
-            flex-wrap: wrap !important;
-        }
-        /* Storefront cart count badge. */
-        .store-cart-badge {
-            display: inline-block;
-            min-width: 20px;
-            padding: 1px 6px;
-            margin-left: 4px;
-            border-radius: 999px;
-            background: #5C4033;
-            color: #fff;
-            font-size: .78rem;
-            line-height: 1.5;
-            text-align: center;
-            vertical-align: middle;
-        }
-        .store-cart-badge[hidden] { display: none !important; }
-        /* Global shipping announcement bar: pinned to the very top of every page. */
-        .shipping-banner {
-            position: sticky;
-            top: 0;
-            z-index: 100;
-            background: #5C4033;
-            color: #FFFDF8;
-            text-align: center;
-            font-size: .92rem;
-            line-height: 1.4;
-            padding: 9px 12px;
-        }
-        .shipping-banner strong { font-weight: 600; }
-        @media (max-width: 700px) {
-            .site-header { width: 100% !important; padding: 18px 10px 0 !important; }
-            .site-navigation { width: 100% !important; }
-        }
-    </style>
-
+    <link rel="stylesheet" href="{{ url_for('static', filename='hearth-layout.css') }}?v=1">
     {% block head %}{% endblock %}
 </head>
 <body>
 
 {% if request.path.startswith('/store') %}<div class="shipping-banner" role="note">📦 Flat-Rate Shipping: Only <strong>$4.47</strong> + <strong>$0.75</strong> for each additional book!</div>{% endif %}
 
-<header class="site-header">
-    <div class="site-title">
-        <p class="site-name">The Snyder Scriptorium</p>
-    </div>
-
-    <nav class="site-navigation" aria-label="Main navigation">
-        <ul>
-            <li><a href="{{ url_for('the_hearth') }}">The Hearth</a></li>
-            <li class="nav-dropdown">
-                <button type="button" class="nav-dropdown-toggle" aria-expanded="false">The Journal</button>
-                <ul class="nav-dropdown-menu">
-                    <li><a href="{{ url_for('the_blog') }}">Latest Entries</a></li>
-                    <li><a href="{{ url_for('journalism') }}">Journalism</a></li>
-                    <li><a href="{{ url_for('bookreviews') }}">Book Reviews</a></li>
-                    <li><a href="{{ url_for('book_curations') }}">Book Curations</a></li>
-                    <li><a href="{{ url_for('curiosity_cabinet') }}">Curiosity Cabinet</a></li>
-                </ul>
-            </li>
-            <li class="nav-dropdown">
-                <button type="button" class="nav-dropdown-toggle" aria-expanded="false">The Scriptorium</button>
-                <ul class="nav-dropdown-menu">
-                    <li><a href="{{ url_for('store.store_home') }}">The Book Store</a></li>
-                    <li><a href="{{ url_for('store.store_cart_page') }}">Cart <span class="store-cart-badge" id="storeCartCount" hidden></span></a></li>
-                    <li><a href="{{ url_for('merch_shop') }}">Merch Shop</a></li>
-                </ul>
-            </li>
-            <li><a href="{{ url_for('services') }}">Services</a></li>
-            <li class="nav-dropdown">
-                <button type="button" class="nav-dropdown-toggle" aria-expanded="false">About</button>
-                <ul class="nav-dropdown-menu">
-                    <li><a href="{{ url_for('about') }}">About</a></li>
-                    <li><a href="{{ url_for('find_us') }}">Find Us</a></li>
-                    <li><a href="{{ url_for('contact') }}">Contact</a></li>
-                </ul>
-            </li>
-        </ul>
-    </nav>
-    <form class="site-search" action="{{ url_for('site_search') }}" method="get" role="search" aria-label="Search the site">
-        <input type="search" name="q" placeholder="Search books and posts..." aria-label="Search the site">
-        <button type="submit" aria-label="Search">&#128269;</button>
-    </form>
-</header>
-
-<main class="site-main">
-    {% block content %}{% endblock %}
-</main>
-
-<footer class="site-footer">
-    <p>&copy; 2026 The Snyder Scriptorium. All rights reserved.</p>
-    <p><a href="{{ url_for('contact') }}">Contact</a></p>
-    <p><a href="{{ url_for('admin_login_page') }}">Admin Login</a></p>
-    <p style="font-size:.75rem;"><a href="{{ url_for('scriptsmith_beta') }}" style="color:#8a7a6a;">ScriptSmith Beta</a></p>
-</footer>
-
+<a class="skip-to-content" href="#main-content">Skip to content</a>
+<div class="site-shell">
+    <header class="hearth-masthead">
+        <a class="hearth-wordmark" href="{{ url_for('the_hearth') }}">
+            <span class="hearth-imprint">Independent bookstore &amp; journal</span>
+            <span>The Snyder Scriptorium</span>
+        </a>
+        <a class="hearth-cart" href="{{ url_for('store.store_cart_page') }}">Cart <span class="store-cart-badge" id="storeCartCount" hidden></span></a>
+    </header>
+    <aside class="hearth-rail">
+        <details class="hearth-disclosure" id="hearth-navigation" open>
+            <summary><span class="hearth-menu-mark" aria-hidden="true"></span> Menu</summary>
+            <nav class="hearth-links" aria-label="Main navigation">
+                {% set on_store = request.path.startswith('/store') %}
+                {% set on_journal = request.path.startswith('/blog') %}
+                <a href="{{ url_for('the_hearth') }}"{% if request.endpoint == 'the_hearth' %} aria-current="page"{% endif %}>The Hearth</a>
+                <a href="{{ url_for('store.store_home') }}"{% if on_store %} aria-current="{{ 'page' if request.endpoint == 'store.store_home' else 'location' }}"{% endif %}>Bookstore</a>
+                <a href="{{ url_for('the_blog') }}"{% if on_journal %} aria-current="{{ 'page' if request.endpoint == 'the_blog' else 'location' }}"{% endif %}>The Journal</a>
+                <a href="{{ url_for('kwsnyderwriting_membership') }}"{% if request.path.startswith('/kwsnyderwriting') %} aria-current="location"{% endif %}>K.W. Snyder Writing</a>
+                <a href="{{ url_for('services') }}"{% if request.endpoint == 'services' %} aria-current="page"{% endif %}>Writing Services</a>
+                <hr>
+                <a href="{{ url_for('about') }}"{% if request.endpoint == 'about' %} aria-current="page"{% endif %}>About</a>
+                <a href="{{ url_for('find_us') }}"{% if request.endpoint == 'find_us' %} aria-current="page"{% endif %}>Find Us</a>
+                {# Add Merch here once the shop is ready. Keep the existing URL intact. #}
+            </nav>
+            <form class="hearth-search" action="{{ url_for('site_search') }}" method="get" role="search" aria-label="Search books and posts">
+                <label class="visually-hidden" for="hearth-search-input">Search books and posts</label>
+                <input id="hearth-search-input" type="search" name="q" placeholder="Search">
+                <button type="submit" aria-label="Search">&#8594;</button>
+            </form>
+        </details>
+    </aside>
+    <main class="site-main{% if request.endpoint == 'the_hearth' %} hearth-main{% endif %}" id="main-content">
+        {% block content %}{% endblock %}
+    </main>
+    <footer class="site-footer hearth-footer">
+        <p>&copy; 2026 The Snyder Scriptorium</p>
+        <div><a href="{{ url_for('contact') }}">Contact</a><a href="{{ url_for('scriptsmith_beta') }}">ScriptSmith Beta</a><a href="{{ url_for('admin_login_page') }}">Admin Login</a></div>
+    </footer>
+</div>
 <script>
-/* Navigation dropdowns: tap/click toggles (works with a keyboard). */
 (function(){
-  function closeAll(except){
-    document.querySelectorAll('.nav-dropdown.open').forEach(function(dd){
-      if(dd === except) return;
-      dd.classList.remove('open');
-      var t = dd.querySelector('.nav-dropdown-toggle');
-      if(t) t.setAttribute('aria-expanded', 'false');
-    });
-  }
-  document.querySelectorAll('.nav-dropdown-toggle').forEach(function(btn){
-    btn.addEventListener('click', function(e){
-      e.stopPropagation();
-      var dd = btn.parentElement;
-      var willOpen = !dd.classList.contains('open');
-      closeAll(dd);
-      dd.classList.toggle('open', willOpen);
-      btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-    });
-  });
-  document.addEventListener('click', function(){ closeAll(null); });
-  document.addEventListener('keydown', function(e){
-    if(e.key !== 'Escape') return;
-    var active = document.activeElement.closest('.nav-dropdown.open');
-    closeAll(null);
-    if(active) active.querySelector('button').focus();
+  const drawer = document.getElementById('hearth-navigation');
+  const summary = drawer.querySelector('summary');
+  const mobile = window.matchMedia('(max-width: 760px)');
+  const setLayout = () => { drawer.open = !mobile.matches; };
+  setLayout();
+  mobile.addEventListener('change', setLayout);
+  drawer.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && mobile.matches && drawer.open) {
+      drawer.open = false;
+      summary.focus();
+    }
   });
 })();
 </script>

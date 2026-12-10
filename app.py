@@ -217,6 +217,7 @@ def the_hearth():
     # Featured shelf: K_W.'s picks (Oct 28, 2026). In Five Years is not
     # stocked yet, so Suitable for Hanging holds its slot until it arrives.
     shelf_books = []
+    conn = None
     try:
         conn = get_db()
         featured_slugs = [
@@ -231,15 +232,17 @@ def the_hearth():
         placeholders = ','.join('?' for _ in featured_slugs)
         rows = conn.execute(
             f"SELECT id, title, slug, author, price_cents, cover_image_url FROM store_products "
-            f"WHERE status = 'active' AND slug IN ({placeholders})",
+            f"WHERE status = 'active' AND (stock_quantity > 0 OR sale_type = 'repeat') AND slug IN ({placeholders})",
             featured_slugs
         ).fetchall()
         # Preserve the featured order
         by_slug = {r['slug']: dict(r) for r in rows}
         shelf_books = [by_slug[sl] for sl in featured_slugs if sl in by_slug]
-        conn.close()
     except Exception:
-        shelf_books = []
+        app.logger.warning("Could not load the Hearth shelf")
+    finally:
+        if conn is not None:
+            conn.close()
     return render_template("index.html", shelf_books=shelf_books)
 
 

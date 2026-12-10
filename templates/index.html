@@ -1,438 +1,65 @@
 {% extends "base.html" %}
-
-{% block title %}
-The Hearth — Snyder Scriptorium
-{% endblock %}
-
-
-
+{% block title %}The Hearth | The Snyder Scriptorium{% endblock %}
+{% block meta_description %}Browse new, used, vintage, and antique books at the Snyder Scriptorium, an independent bookstore and the home of K.W. Snyder's journal and writing.{% endblock %}
 {% block content %}
-<style>
-    /* The Hearth is centered independently of every inherited layout rule. */
-    body:has(.hearth-page) .site-main {
-        display: flex !important;
-        justify-content: center !important;
-        align-items: flex-start !important;
-        text-align: center !important;
-    }
-    body:has(.hearth-page) .hearth-page {
-        flex: 0 1 860px !important;
-        width: 100% !important;
-        max-width: 860px !important;
-        margin: 0 auto !important;
-        padding: 0 !important;
-        display: flex !important;
-        flex-direction: column !important;
-        align-items: center !important;
-        text-align: center !important;
-    }
-    body:has(.hearth-page) .hearth-page > * {
-        width: 100% !important;
-        max-width: 860px !important;
-        margin-left: auto !important;
-        margin-right: auto !important;
-        text-align: center !important;
-    }
-    body:has(.hearth-page) .hearth-page p {
-        width: min(100%, 720px) !important;
-        margin-left: auto !important;
-        margin-right: auto !important;
-        text-align: center !important;
-    }
-
-    /* --- Hero: shrunken image beside the words, no buttons --- */
-    body:has(.hearth-page) .hearth-hero {
-        display: flex !important;
-        gap: 40px !important;
-        align-items: center !important;
-        background: #FFFDF8 !important;
-        border: 1px solid #C9B78F !important;
-        border-radius: 12px !important;
-        padding: 36px 40px !important;
-        margin: 28px auto !important;
-        text-align: left !important;
-    }
-    body:has(.hearth-page) .hearth-hero img {
-        width: 340px !important;
-        max-width: 100% !important;
-        height: auto !important;
-        border-radius: 10px !important;
-        flex: 0 0 auto !important;
-        margin: 0 !important;
-    }
-    body:has(.hearth-page) .hearth-hero-text {
-        flex: 1 1 auto !important;
-        min-width: 0 !important;
-    }
-    body:has(.hearth-page) .hearth-kicker {
-        font-size: 0.95rem !important;
-        letter-spacing: 0.35em !important;
-        text-transform: uppercase !important;
-        color: #8A6A4A !important;
-        font-weight: 600 !important;
-        margin: 0 0 12px !important;
-        text-align: left !important;
-        width: 100% !important;
-    }
-    body:has(.hearth-page) .hearth-hero h2 {
-        font-family: "Cormorant Garamond", "Times New Roman", Times, Georgia, serif !important;
-        font-size: 2.3rem !important;
-        line-height: 1.15 !important;
-        color: #24333B !important;
-        font-weight: 600 !important;
-        margin: 0 0 16px !important;
-        text-align: left !important;
-        width: 100% !important;
-    }
-    body:has(.hearth-page) .hearth-hero-text p.hearth-sub {
-        font-size: 1.15rem !important;
-        line-height: 1.6 !important;
-        color: #3D4C54 !important;
-        margin: 0 !important;
-        text-align: left !important;
-        width: 100% !important;
-    }
-
-    /* --- Ornament divider --- */
-    .hearth-divider {
-        display: flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        gap: 14px !important;
-        margin: 10px auto 6px !important;
-        color: #8A6A4A !important;
-        font-size: 1.3rem !important;
-    }
-    .hearth-divider span {
-        display: inline-block !important;
-        width: 130px !important;
-        border-top: 1px solid #C9B78F !important;
-    }
-
-    /* --- Contents: chapter titles are the doors --- */
-    body:has(.hearth-page) .hearth-contents-heading {
-        font-size: 0.95rem !important;
-        letter-spacing: 0.35em !important;
-        text-transform: uppercase !important;
-        color: #8A6A4A !important;
-        font-weight: 600 !important;
-        margin: 18px 0 6px !important;
-    }
-    body:has(.hearth-page) .hearth-entry {
-        margin: 30px 0 !important;
-    }
-    body:has(.hearth-page) .hearth-entry h3 {
-        font-family: "Cormorant Garamond", "Times New Roman", Times, Georgia, serif !important;
-        font-size: 1.75rem !important;
-        font-weight: 600 !important;
-        margin: 0 0 8px !important;
-    }
-    body:has(.hearth-page) .hearth-entry h3 a {
-        color: #5C4033 !important;
-        text-decoration: none !important;
-    }
-    body:has(.hearth-page) .hearth-entry h3 a:hover {
-        text-decoration: underline !important;
-    }
-    body:has(.hearth-page) .hearth-entry p {
-        font-size: 1.12rem !important;
-        color: #3D4C54 !important;
-        margin: 0 auto !important;
-    }
-    body:has(.hearth-page) .hearth-events {
-        margin: 34px auto 10px !important;
-        font-size: 1.12rem !important;
-    }
-    body:has(.hearth-page) .hearth-events a {
-        color: #5C4033 !important;
-    }
-
-    /* --- Front-page newsletter signup --- */
-    body:has(.hearth-page) .hearth-subscribe {
-        margin: 30px auto 10px !important;
-        padding: 26px 24px !important;
-        background: #FFFDF8 !important;
-        border: 1px solid #C9B78F !important;
-        border-radius: 12px !important;
-        max-width: 560px !important;
-    }
-    body:has(.hearth-page) .hearth-subscribe h3 {
-        font-family: "Cormorant Garamond", "Times New Roman", Times, Georgia, serif !important;
-        font-size: 1.6rem !important;
-        font-weight: 600 !important;
-        color: #5C4033 !important;
-        margin: 0 0 8px !important;
-    }
-    body:has(.hearth-page) .hearth-subscribe p {
-        font-size: 1.05rem !important;
-        color: #3D4C54 !important;
-        margin: 0 0 14px !important;
-    }
-    body:has(.hearth-page) .hearth-subscribe-row {
-        display: flex !important;
-        gap: 8px !important;
-        justify-content: center !important;
-        flex-wrap: wrap !important;
-    }
-    body:has(.hearth-page) .hearth-subscribe input[type="email"] {
-        flex: 1 1 220px !important;
-        max-width: 320px !important;
-        padding: 10px 14px !important;
-        border: 1px solid #C9B78F !important;
-        border-radius: 6px !important;
-        font-size: 1rem !important;
-        font-family: inherit !important;
-        background: #fff !important;
-        color: #24333B !important;
-    }
-    body:has(.hearth-page) .hearth-subscribe button {
-        padding: 10px 22px !important;
-        background: #5C4033 !important;
-        color: #fff !important;
-        border: 1px solid #5C4033 !important;
-        border-radius: 6px !important;
-        font-size: 1rem !important;
-        font-family: inherit !important;
-        cursor: pointer !important;
-    }
-    body:has(.hearth-page) .hearth-subscribe button:hover {
-        filter: brightness(0.94) !important;
-    }
-    body:has(.hearth-page) #hearthSubscribeMsg {
-        margin: 10px 0 0 !important;
-        font-size: 0.95rem !important;
-        min-height: 1.4em !important;
-    }
-    body:has(.hearth-page) .hearth-visitors {
-        margin: 24px auto 0 !important;
-        font-size: 0.95rem !important;
-        color: #8A6A4A !important;
-        letter-spacing: 0.08em !important;
-    }
-    body:has(.hearth-page) .hearth-visitors span {
-        font-weight: 700 !important;
-        font-size: 1.35rem !important;
-    }
-    body:has(.hearth-page) .hearth-est {
-        margin: 6px auto 0 !important;
-        font-size: 0.85rem !important;
-        color: #8A6A4A !important;
-        letter-spacing: 0.22em !important;
-        text-transform: uppercase !important;
-    }
-
-    @media (max-width: 760px) {
-        body:has(.hearth-page) .hearth-hero {
-            flex-direction: column !important;
-            text-align: center !important;
-            padding: 28px 24px !important;
-            gap: 24px !important;
-        }
-        body:has(.hearth-page) .hearth-hero img {
-            width: min(100%, 380px) !important;
-        }
-        body:has(.hearth-page) .hearth-kicker,
-        body:has(.hearth-page) .hearth-hero h2,
-        body:has(.hearth-page) .hearth-hero-text p.hearth-sub {
-            text-align: center !important;
-        }
-    }
-    .hearth-shelf { text-align: center; padding: 6px 0 4px; }
-    .hearth-shelf-kicker {
-        font-family: "Cormorant Garamond", "Times New Roman", serif;
-        font-size: 1.5rem; font-weight: 600; color: #24333B;
-        margin: 0 0 18px; letter-spacing: .02em;
-    }
-    .hearth-shelf-books {
-        display: flex; justify-content: center; gap: 22px;
-        flex-wrap: wrap; margin-bottom: 16px;
-    }
-    .hearth-carousel { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
-    .carousel-viewport { overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; -ms-overflow-style: none; flex: 1 1 auto; }
-    .carousel-viewport::-webkit-scrollbar { display: none; }
-    .carousel-track { display: flex; gap: 22px; }
-    .carousel-card { scroll-snap-align: start; flex: 0 0 auto; }
-    .carousel-arrow { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 50%; border: 1px solid #C9B78F; background: #FFFDF8; color: #5C4033; font-size: 1.4rem; line-height: 1; cursor: pointer; touch-action: manipulation; }
-    .carousel-arrow:active { background: #5C4033; color: #fff; }
-    .hearth-shelf-book {
-        width: 150px; text-decoration: none; color: inherit;
-        display: flex; flex-direction: column; align-items: center; gap: 4px;
-    }
-    .hearth-shelf-book img {
-        width: 130px; height: 195px; object-fit: cover;
-        border-radius: 3px; box-shadow: 0 3px 10px rgba(36,51,59,.18);
-    }
-    .hearth-shelf-title {
-        font-family: "Cormorant Garamond", serif; font-weight: 600;
-        font-size: 1.02rem; color: #24333B; line-height: 1.25;
-    }
-    .hearth-shelf-author { font-size: .85rem; color: #6b5f52; }
-    .hearth-shelf-price { font-size: .9rem; color: #24333B; font-weight: 600; }
-    .hearth-shelf-note {
-        font-style: italic; color: #6b5f52; font-size: .95rem;
-        margin: 0 0 10px;
-    }
-    .hearth-shelf-cta { margin: 0; }
-    .hearth-shelf-cta a {
-        font-family: "Cormorant Garamond", serif; font-size: 1.15rem;
-        font-weight: 600; color: #24333B; text-decoration: none;
-        border-bottom: 1px solid rgba(36,51,59,.4); padding-bottom: 2px;
-    }
-    .hearth-shelf-cta a:hover { border-bottom-color: #24333B; }
-    @media (max-width: 640px) {
-        .hearth-shelf-books {
-            gap: 14px; flex-wrap: nowrap; justify-content: flex-start;
-            overflow-x: auto; -webkit-overflow-scrolling: touch;
-            scroll-snap-type: x mandatory; padding: 4px 4px 12px;
-            scrollbar-width: none;
-        }
-        .hearth-shelf-books::-webkit-scrollbar { display: none; }
-        .hearth-shelf-book {
-            width: 38vw; max-width: 150px; flex: 0 0 auto;
-            scroll-snap-align: start;
-        }
-        .hearth-shelf-book img { width: 100%; height: auto; aspect-ratio: 2/3; }
-    }
-</style>
-
-<section class="hearth-page">
-    <div class="hearth-hero">
-        <img src="{{ url_for('static', filename='Home_library_PIc.png') }}"
-             alt="A cozy library representing the Snyder Scriptorium">
-        <div class="hearth-hero-text">
-            <p class="hearth-kicker">The Hearth</p>
-            <h1>An insouciant blog and bookstore.</h1>
-            <p class="hearth-sub">Browse curations that pique your interest, read the latest from K.W. Snyder, or find a book to snuggle in with at the end of the day.</p>
+<section class="hearth-hero-panel" aria-labelledby="hearth-heading">
+    <div class="hearth-hero-copy">
+        <p class="hearth-imprint">Welcome to The Hearth</p>
+        <h1 id="hearth-heading">A place for books and the stories around them.</h1>
+        <p>Browse new, used, vintage, and antique books, or settle in with journalism, book reviews, and writing from K.W. Snyder.</p>
+        <div class="hearth-actions">
+            <a class="hearth-button" href="{{ url_for('store.store_home') }}">Browse books</a>
+            <a class="hearth-button hearth-button-outline" href="{{ url_for('the_blog') }}">Read the Journal</a>
         </div>
     </div>
-
-    {% if shelf_books %}
-    <div class="hearth-divider" aria-hidden="true"><span></span>&#10086;<span></span></div>
-
-    <section class="hearth-shelf" aria-label="In demand now">
-        <p class="hearth-shelf-kicker">In Demand Now</p>
-        <div class="hearth-carousel">
-            <button class="carousel-arrow" id="hotPrev" type="button" aria-label="Previous book">&#8249;</button>
-            <div class="carousel-viewport" id="hotViewport">
-                <div class="carousel-track" id="hotTrack">
-                    {% for b in shelf_books %}
-                    <a class="hearth-shelf-book carousel-card" href="{{ url_for('store.store_book', slug=b.slug) }}">
-                        {% if b.cover_image_url %}
-                        <img src="{{ b.cover_image_url }}" alt="{{ b.title|e }}" loading="lazy">
-                        {% endif %}
-                        <span class="hearth-shelf-title">{{ b.title|e }}</span>
-                        <span class="hearth-shelf-author">{{ b.author|e }}</span>
-                        {% if b.price_cents %}<span class="hearth-shelf-price">${{ "%.2f"|format(b.price_cents/100) }}</span>{% endif %}
-                    </a>
-                    {% endfor %}
-                </div>
-            </div>
-            <button class="carousel-arrow" id="hotNext" type="button" aria-label="Next book">&#8250;</button>
-        </div>
-        <p class="hearth-shelf-cta"><a href="{{ url_for('store.store_home') }}">Step into the shop &rarr;</a></p>
-    </section>
-<script>
-(function(){
-  var vp=document.getElementById('hotViewport'), track=document.getElementById('hotTrack');
-  if(!vp||!track) return;
-  var paused=false, timer=null;
-  function step(){
-    var card=track.querySelector('.carousel-card');
-    if(!card) return 0;
-    var gap=parseFloat(getComputedStyle(track).gap)||0;
-    return card.offsetWidth+gap;
-  }
-  function advance(){
-    if(paused||document.hidden) return;
-    var s=step(); if(!s) return;
-    var max=track.scrollWidth-vp.clientWidth;
-    if(vp.scrollLeft+s>=max-4){ vp.scrollTo({left:0,behavior:'smooth'}); }
-    else { vp.scrollBy({left:s,behavior:'smooth'}); }
-  }
-  function start(){ stop(); timer=setInterval(advance,2000); }
-  function stop(){ if(timer){clearInterval(timer);timer=null;} }
-  function hold(){ paused=true; }
-  function release(){ setTimeout(function(){paused=false;},4000); }
-  vp.addEventListener('pointerenter',hold);
-  vp.addEventListener('pointerleave',function(){paused=false;});
-  vp.addEventListener('touchstart',hold,{passive:true});
-  vp.addEventListener('touchend',release,{passive:true});
-  var prev=document.getElementById('hotPrev'), next=document.getElementById('hotNext');
-  if(prev) prev.addEventListener('click',function(){hold();vp.scrollBy({left:-step(),behavior:'smooth'});release();});
-  if(next) next.addEventListener('click',function(){hold();vp.scrollBy({left:step(),behavior:'smooth'});release();});
-  start();
-})();
-</script>
-    {% endif %}
-
-    <div class="hearth-divider" aria-hidden="true"><span></span>&#10086;<span></span></div>
-
-    <nav class="hearth-contents" aria-label="Contents">
-        <p class="hearth-contents-heading">Contents</p>
-        <div class="hearth-entry">
-            <h3><a href="{{ url_for('store.store_home') }}">The Scriptorium</a></h3>
-            <p>A bookstore where you can find brand new, used, vintage, or antique books.</p>
-        </div>
-        <div class="hearth-entry">
-            <h3><a href="{{ url_for('the_blog') }}">The Blog</a></h3>
-            <p>The Curiosity Cabinet, book reviews, and notes from behind the counter.</p>
-        </div>
-        <div class="hearth-entry">
-            <h3><a href="{{ url_for('kwsnyderwriting_membership') }}">K.W. Snyder Writing</a></h3>
-            <p>Original fiction &mdash; novels, stories, and other projects from the writing desk.</p>
-        </div>
-    </nav>
-
-    <p class="hearth-events">Catching us in person? <a href="{{ url_for('find_us') }}">See where we&rsquo;ll be next</a></p>
-
-    <div class="hearth-divider" aria-hidden="true"><span></span>&#10086;<span></span></div>
-
-    <div class="hearth-subscribe">
-        <h3>Get notified of new arrivals</h3>
-        <p>One email a week &mdash; new books and new posts, nothing else.</p>
-        <div class="hearth-subscribe-row">
-            <input id="hearthSubscribeEmail" type="email" placeholder="Your email" aria-label="Email for new arrival notifications" autocomplete="email">
-            <button id="hearthSubscribeBtn" type="button">Notify Me</button>
-        </div>
-        <p id="hearthSubscribeMsg"></p>
-    </div>
-
-    <p class="hearth-visitors"><span id="hearthVisitorCount">&hellip;</span> visitors so far</p>
-    <p class="hearth-est">Est. August 11, 2026</p>
+    <img class="hearth-hero-image" src="{{ url_for('static', filename='Home_library_PIc.png') }}" alt="" width="728" height="408" fetchpriority="high">
 </section>
-<script>
-(function(){
-  var btn=document.getElementById('hearthSubscribeBtn');
-  if(!btn)return;
-  btn.addEventListener('click',function(){
-    var em=(document.getElementById('hearthSubscribeEmail').value||'').trim();
-    var msg=document.getElementById('hearthSubscribeMsg');
-    if(!em||em.indexOf('@')<0){msg.textContent='Please enter a valid email.';return;}
-    msg.textContent='Subscribing…';
-    fetch('/store/subscribe',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'email='+encodeURIComponent(em)})
-      .then(function(r){return r.json();})
-      .then(function(d){
-        msg.textContent=d.ok?'You\u2019re on the list \u2014 welcome.':'Something went wrong, try again.';
-        if(d.ok)document.getElementById('hearthSubscribeEmail').value='';
-      })
-      .catch(function(){msg.textContent='Something went wrong, try again.';});
-  });
-  var _vcOk=false;
-  function updateVisitorCount(){
-    fetch('/api/visitor-count')
-      .then(function(r){return r.json();})
-      .then(function(d){
-        var n=parseInt(d.visitors,10);
-        var el=document.getElementById('hearthVisitorCount');
-        if(!el)return;
-        if(isNaN(n)){if(!_vcOk)el.parentNode.style.display='none';return;}
-        _vcOk=true;
-        el.textContent=n.toLocaleString('en-US');
-      })
-      .catch(function(){if(_vcOk)return;var el=document.getElementById('hearthVisitorCount');if(el)el.parentNode.style.display='none';});
-  }
-  updateVisitorCount();
-  setInterval(updateVisitorCount,60000);
-})();
-</script>
+{% if shelf_books %}
+<section class="hearth-home-section" aria-labelledby="shelf-heading">
+    <div class="hearth-section-head">
+        <div><p class="hearth-imprint">From the bookstore</p><h2 id="shelf-heading">On the shelf</h2></div>
+        <a href="{{ url_for('store.store_home') }}">See all books <span aria-hidden="true">&#8594;</span></a>
+    </div>
+    <ul class="hearth-books">
+        {% for book in shelf_books[:4] %}
+        <li><a href="{{ url_for('store.store_book', slug=book.slug) }}">
+            <span class="hearth-book-cover">
+                {% if book.cover_image_url %}<img src="{{ book.cover_image_url }}" alt="" loading="lazy">{% else %}<span>No cover image</span>{% endif %}
+            </span>
+            <strong>{{ book.title }}</strong>
+            {% if book.author %}<span>{{ book.author }}</span>{% endif %}
+            {% if book.price_cents is not none %}<span class="hearth-book-price">${{ '%.2f'|format(book.price_cents/100) }}</span>{% endif %}
+        </a></li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}
+<section class="hearth-home-section" aria-labelledby="journal-heading">
+    <div class="hearth-section-head">
+        <div><p class="hearth-imprint">On the blog</p><h2 id="journal-heading">The Journal</h2></div>
+        <a href="{{ url_for('the_blog') }}">Explore the Journal <span aria-hidden="true">&#8594;</span></a>
+    </div>
+    <div class="hearth-journal-grid">
+        <a href="{{ url_for('journalism') }}"><strong>Journalism</strong><span>Reporting, local coverage, and nonfiction features.</span></a>
+        <a href="{{ url_for('bookreviews') }}"><strong>Book Reviews</strong><span>Honest thoughts on the books crossing the desk.</span></a>
+        <a href="{{ url_for('book_curations') }}"><strong>Book Curations</strong><span>Reading lists and recommendations.</span></a>
+        <a href="{{ url_for('curiosity_cabinet') }}"><strong>Curiosity Cabinet</strong><span>History, oddities, and a closer look at the everyday.</span></a>
+    </div>
+</section>
+<section class="hearth-home-section hearth-writing" aria-labelledby="writing-heading">
+    <div><p class="hearth-imprint">From the writing desk</p><h2 id="writing-heading">K.W. Snyder Writing</h2><p>Original stories, poems, novels, and chapters in the private library.</p><a href="{{ url_for('kwsnyderwriting_membership') }}">Explore the private library <span aria-hidden="true">&#8594;</span></a></div>
+    <div><p class="hearth-imprint">Work with K.W. Snyder</p><h2>Writing Services</h2><p>Personal letters, copywriting, content creation, and technical writing.</p><a href="{{ url_for('services') }}">See writing services <span aria-hidden="true">&#8594;</span></a></div>
+</section>
+<section class="hearth-home-section hearth-news" aria-labelledby="news-heading">
+    <div><p class="hearth-imprint">Keep in touch</p><h2 id="news-heading">New books &amp; new posts</h2><p>Get email updates when there's something new, or <a href="{{ url_for('find_us') }}">find us in person</a>.</p></div>
+    <form id="hearth-subscribe" action="{{ url_for('store.store_subscribe') }}" method="post">
+        <label for="hearth-email">Email address</label>
+        <div class="hearth-news-input"><input id="hearth-email" name="email" type="email" placeholder="Your email address" autocomplete="email" required><button class="hearth-button" type="submit">Notify me</button></div>
+        <p id="hearth-subscribe-status" role="status"></p>
+    </form>
+</section>
+<p class="hearth-count" id="hearth-visitor-count" hidden></p>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='hearth-home.js') }}" defer></script>
 {% endblock %}
