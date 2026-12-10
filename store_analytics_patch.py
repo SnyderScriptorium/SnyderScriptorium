@@ -16,7 +16,7 @@ def _store_data(period):
     normalized, start = _store_period_start(period)
     conn = get_db()
     try:
-        where = " WHERE pv.viewed_at >= ?" if start else ""
+        where = " WHERE pv.is_bot = 0 AND pv.viewed_at >= ?" if start else " WHERE pv.is_bot = 0"
         params = [start.isoformat()] if start else []
         extra = " AND" if where else " WHERE"
         store_filter = f"{extra} (pv.path = '/store' OR pv.path LIKE '/store/book/%')"
@@ -174,7 +174,7 @@ def admin_product_stats_fixed():
                   JOIN store_products sp
                     ON sp.id = pv.content_id
                     OR ('/store/book/' || sp.slug) = pv.path
-                  WHERE pv.path LIKE '/store/book/%'
+                  WHERE pv.is_bot = 0 AND pv.path LIKE '/store/book/%'
                     AND sp.id IN (""" + placeholders + """)
                   GROUP BY sp.id"""
         rows = conn.execute(sql, tuple(ids)).fetchall()

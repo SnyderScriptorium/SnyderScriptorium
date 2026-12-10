@@ -25,6 +25,8 @@ a{color:var(--brown)}
 <tr><td>Visitors seen on 2+ pages (most likely real humans)</td><td class="n"><strong>{{ multi_hit }}</strong></td></tr>
 <tr><td>One-page visitors (real bounces, old double-count phantoms, or scrapers — can't separate)</td><td class="n">{{ single_hit }}</td></tr>
 <tr><td>Fingerprint-keyed visitors (new accurate scheme)</td><td class="n">{{ fp_keys }}</td></tr>
+<tr><td>Bot views flagged &amp; excluded</td><td class="n">{{ bot_views }}</td></tr>
+<tr><td>Bot visitor keys flagged &amp; excluded</td><td class="n">{{ bot_keys }}</td></tr>
 </table>
 <h2 style="color:var(--brown);font-weight:400">Last 14 days</h2>
 <table>

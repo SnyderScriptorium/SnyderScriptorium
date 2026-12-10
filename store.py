@@ -561,7 +561,7 @@ def active_products(conn):
                SELECT content_id, COUNT(*) AS view_count,
                       COUNT(DISTINCT visitor_key) AS unique_visitors
                FROM page_views
-               WHERE page_type = 'store_book' AND category = 'store'
+               WHERE is_bot = 0 AND page_type = 'store_book' AND category = 'store'
                GROUP BY content_id
            ) v ON v.content_id = p.id
            WHERE p.status = 'active' AND (p.stock_quantity > 0 OR p.sale_type = 'repeat')
@@ -1036,14 +1036,14 @@ def admin_product_stats():
             placeholders = ", ".join(["?"] * len(ids))
             stats = conn.execute(
                 "SELECT content_id, COUNT(*) AS views, COUNT(DISTINCT visitor_key) AS uniques "
-                "FROM page_views WHERE page_type = 'store_book' AND category = 'store' "
+                "FROM page_views WHERE is_bot = 0 AND page_type = 'store_book' AND category = 'store' "
                 "AND content_id IN (" + placeholders + ") GROUP BY content_id",
                 tuple(ids),
             ).fetchall()
         else:
             stats = conn.execute(
                 """SELECT content_id, COUNT(*) AS views, COUNT(DISTINCT visitor_key) AS uniques
-                   FROM page_views WHERE page_type = 'store_book' AND category = 'store'
+                   FROM page_views WHERE is_bot = 0 AND page_type = 'store_book' AND category = 'store'
                    GROUP BY content_id"""
             ).fetchall()
         stat_map = {str(r["content_id"]): {"views": r["views"], "uniques": r["uniques"]} for r in stats}
