@@ -323,10 +323,12 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
     content_page = _safe_page(content_page)
     source_page = _safe_page(source_page)
     conn = get_db()
-    where = ""
+    # Human-only reporting: rows flagged is_bot (known bot agents, referrer
+    # spam, abusive visitor keys) never count as viewers anywhere below.
+    where = " WHERE pv.is_bot = 0"
     params = []
     if start:
-        where = " WHERE pv.viewed_at >= ?"
+        where += " AND pv.viewed_at >= ?"
         params = [start.isoformat()]
     # Defaults: EVERY query group below runs in its own try/except and
     # degrades to zeros/empty lists, so one failing query can never 500
@@ -356,7 +358,7 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
         # Returning visitors: distinct visitors with 2+ separate visit sessions in the period.
         # A session ends after 30 min of inactivity. Leaving and coming back = returning.
         try:
-            _sess_where = " WHERE pv.viewed_at >= ?" if start else ""
+            _sess_where = " WHERE pv.is_bot = 0 AND pv.viewed_at >= ?" if start else " WHERE pv.is_bot = 0"
             _sess_params = [start.isoformat()] if start else []
             _sess_rows = conn.execute(
                 f"SELECT pv.visitor_key, pv.viewed_at FROM page_views pv{_sess_where}"
@@ -558,7 +560,7 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
             cancelled = 0
 
         try:
-            all_time = int(rowval(conn.execute("SELECT COUNT(*) AS total FROM page_views").fetchone(), 0, "total") or 0)
+            all_time = int(rowval(conn.execute("SELECT COUNT(*) AS total FROM page_views WHERE is_bot = 0").fetchone(), 0, "total") or 0)
         except Exception:
             all_time = 0
 
@@ -581,7 +583,7 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
             _reg_start = (datetime.now(EASTERN) - timedelta(days=30)).isoformat()
             _reg_rows = conn.execute(
                 "SELECT pv.visitor_key, pv.viewed_at FROM page_views pv"
-                " WHERE pv.viewed_at >= ? AND pv.visitor_key IS NOT NULL AND pv.visitor_key<>''",
+                " WHERE pv.is_bot = 0 AND pv.viewed_at >= ? AND pv.visitor_key IS NOT NULL AND pv.visitor_key<>''",
                 [_reg_start]
             ).fetchall()
             _rt = {}
@@ -595,7 +597,7 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
             regulars = 0
 
         # Store-specific analytics (each query isolated: one failure must not zero the rest)
-        _store_where = " WHERE pv.viewed_at >= ?" if start else ""
+        _store_where = " WHERE pv.is_bot = 0 AND pv.viewed_at >= ?" if start else " WHERE pv.is_bot = 0"
         _store_params = [start.isoformat()] if start else []
         _store_and = " AND" if _store_where else " WHERE"
         # Store = /store and /store/book/* paths (more reliable than category)
@@ -654,7 +656,7 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
         # Join on content_id first, falling back to the slug in the path so a
         # missed tracker lookup can never hide a book from this list.
         try:
-            _book_where = " WHERE pv.viewed_at >= ?" if start else ""
+            _book_where = " WHERE pv.is_bot = 0 AND pv.viewed_at >= ?" if start else " WHERE pv.is_bot = 0"
             _book_and = " AND" if _book_where else " WHERE"
             store_book_rows = conn.execute(
                 f"""SELECT sp.title, sp.author, COUNT(*) AS views, COUNT(DISTINCT pv.visitor_key) AS uniques
@@ -676,7 +678,7 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
         # Raw store path breakdown (transparency: shows exactly which store
         # pages the views came from, e.g. /store vs /store/book/*)
         try:
-            _path_where = " WHERE pv.viewed_at >= ?" if start else ""
+            _path_where = " WHERE pv.is_bot = 0 AND pv.viewed_at >= ?" if start else " WHERE pv.is_bot = 0"
             _path_and = " AND" if _path_where else " WHERE"
             store_path_rows = conn.execute(
                 f"""SELECT pv.path AS path, COUNT(*) AS views,
@@ -759,7 +761,7 @@ def register(app):
         # Each query group degrades to zeros instead of 500ing the page;
         # a failure is shown as a banner in the report, not a blank 500.
         conn = get_db()
-        visitors = pageviews = single_hit = multi_hit = fp_keys = 0
+        visitors = pageviews = single_hit = multi_hit = fp_keys = bot_views = bot_keys = 0
         daily_rows = []
         errors = []
         try:
@@ -767,28 +769,30 @@ def register(app):
                 r = conn.execute(sql, params).fetchone()
                 return rowval(r, 0, key) or 0
             try:
-                visitors = one("SELECT COUNT(DISTINCT visitor_key) AS n FROM page_views WHERE visitor_key IS NOT NULL AND visitor_key<>''")
-                pageviews = one("SELECT COUNT(*) AS n FROM page_views")
+                visitors = one("SELECT COUNT(DISTINCT visitor_key) AS n FROM page_views WHERE is_bot = 0 AND visitor_key IS NOT NULL AND visitor_key<>''")
+                pageviews = one("SELECT COUNT(*) AS n FROM page_views WHERE is_bot = 0")
             except Exception as exc:
                 errors.append("visitor totals: %s" % exc)
             try:
                 br = conn.execute(
                     "SELECT SUM(CASE WHEN cnt=1 THEN 1 ELSE 0 END) AS single_hit, SUM(CASE WHEN cnt>1 THEN 1 ELSE 0 END) AS multi_hit "
-                    "FROM (SELECT COUNT(*) AS cnt FROM page_views WHERE visitor_key IS NOT NULL AND visitor_key<>'' GROUP BY visitor_key) t"
+                    "FROM (SELECT COUNT(*) AS cnt FROM page_views WHERE is_bot = 0 AND visitor_key IS NOT NULL AND visitor_key<>'' GROUP BY visitor_key) t"
                 ).fetchone()
                 single_hit = int(rowval(br, 0, "single_hit") or 0)
                 multi_hit = int(rowval(br, 1, "multi_hit") or 0)
             except Exception as exc:
                 errors.append("single/multi-hit split: %s" % exc)
             try:
-                fp_keys = one("SELECT COUNT(DISTINCT visitor_key) AS n FROM page_views WHERE visitor_key LIKE 'fp-%'")
+                fp_keys = one("SELECT COUNT(DISTINCT visitor_key) AS n FROM page_views WHERE is_bot = 0 AND visitor_key LIKE 'fp-%'")
+                bot_views = one("SELECT COUNT(*) AS n FROM page_views WHERE is_bot = 1")
+                bot_keys = one("SELECT COUNT(DISTINCT visitor_key) AS n FROM page_views WHERE is_bot = 1 AND visitor_key IS NOT NULL AND visitor_key<>''")
             except Exception as exc:
                 errors.append("fingerprint-key count: %s" % exc)
             # Daily buckets computed in Python by Eastern date: the Postgres
             # session runs in UTC, so SQL DATE() would shift evening views.
             try:
                 _all_ts = conn.execute(
-                    "SELECT viewed_at, visitor_key FROM page_views WHERE viewed_at >= ?",
+                    "SELECT viewed_at, visitor_key FROM page_views WHERE is_bot = 0 AND viewed_at >= ?",
                     [(datetime.now(EASTERN) - timedelta(days=15)).isoformat()],
                 ).fetchall()
                 from collections import Counter, defaultdict
@@ -818,6 +822,7 @@ def register(app):
         html = render_template(
             "analytics_audit.html", visitors=visitors, pageviews=pageviews,
             single_hit=single_hit, multi_hit=multi_hit, fp_keys=fp_keys,
+            bot_views=bot_views, bot_keys=bot_keys,
             daily=daily_rows)
         if errors:
             # The template has no error slot; inject a visible banner instead.
@@ -871,9 +876,9 @@ def register(app):
                 return int(dict(r).get("n") or 0) if r else 0
 
             try:
-                total_reads = count("SELECT COUNT(*) AS n FROM page_views WHERE category = 'kwsnyderwriting' AND access_result = 'ok'")
-                total_blocked = count("SELECT COUNT(*) AS n FROM page_views WHERE category = 'kwsnyderwriting' AND access_result = 'blocked'")
-                distinct_readers = count("SELECT COUNT(DISTINCT member_id) AS n FROM page_views WHERE category = 'kwsnyderwriting' AND access_result = 'ok' AND member_id IS NOT NULL")
+                total_reads = count("SELECT COUNT(*) AS n FROM page_views WHERE is_bot = 0 AND category = 'kwsnyderwriting' AND access_result = 'ok'")
+                total_blocked = count("SELECT COUNT(*) AS n FROM page_views WHERE is_bot = 0 AND category = 'kwsnyderwriting' AND access_result = 'blocked'")
+                distinct_readers = count("SELECT COUNT(DISTINCT member_id) AS n FROM page_views WHERE is_bot = 0 AND category = 'kwsnyderwriting' AND access_result = 'ok' AND member_id IS NOT NULL")
             except Exception as exc:
                 errors.append("read totals: %s" % exc)
                 total_reads = total_blocked = distinct_readers = 0
@@ -881,7 +886,7 @@ def register(app):
             def load(access_result):
                 rows = conn.execute(
                     "SELECT path, page_type, content_id, viewed_at, member_id FROM page_views "
-                    "WHERE category = 'kwsnyderwriting' AND access_result = ? ORDER BY viewed_at DESC LIMIT 200",
+                    "WHERE is_bot = 0 AND category = 'kwsnyderwriting' AND access_result = ? ORDER BY viewed_at DESC LIMIT 200",
                     (access_result,),
                 ).fetchall()
                 return [dict(r) for r in rows]
@@ -898,7 +903,7 @@ def register(app):
                 blocked = []
             try:
                 top_rows = conn.execute(
-                    "SELECT member_id, COUNT(*) AS n FROM page_views WHERE category = 'kwsnyderwriting' "
+                    "SELECT member_id, COUNT(*) AS n FROM page_views WHERE is_bot = 0 AND category = 'kwsnyderwriting' "
                     "AND access_result = 'ok' AND member_id IS NOT NULL GROUP BY member_id ORDER BY n DESC LIMIT 10"
                 ).fetchall()
                 top_rows = [dict(r) for r in top_rows]
@@ -994,7 +999,7 @@ def register(app):
         try:
             row = conn.execute(
                 "SELECT COUNT(DISTINCT visitor_key) AS n FROM page_views "
-                "WHERE visitor_key IS NOT NULL AND visitor_key<>''"
+                "WHERE is_bot = 0 AND visitor_key IS NOT NULL AND visitor_key<>''"
             ).fetchone()
             n = int(rowval(row, 0, "n") or 0)
         except Exception:

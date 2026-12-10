@@ -22,7 +22,10 @@ PUBLIC_CATEGORIES = {
 # Known crawlers, bots, link-preview clients, and monitoring agents should be
 # allowed to visit the site normally, but must not inflate human-view analytics.
 BOT_RE = re.compile(
-    r'(?:bot|crawler|spider|slurp|google-extended|googleother|bingpreview|bingbot|yandex|baiduspider|duckduckbot|facebookexternalhit|facebot|twitterbot|linkedinbot|pinterestbot|embedly|quora link preview|whatsapp|telegrambot|applebot|semrush|ahrefs|mj12bot|dotbot|petalbot|bytespider|gptbot|claudebot|anthropic|perplexity|headlesschrome|lighthouse|pagespeed|uptimerobot|statuscake|pingdom|site24x7)', re.I
+    r'(?:bot|crawler|spider|slurp|google-extended|googleother|bingpreview|bingbot|yandex|baiduspider|duckduckbot|facebookexternalhit|facebot|twitterbot|linkedinbot|pinterestbot|embedly|quora link preview|whatsapp|telegrambot|applebot|semrush|ahrefs|mj12bot|dotbot|petalbot|bytespider|gptbot|claudebot|anthropic|perplexity|headlesschrome|lighthouse|pagespeed|uptimerobot|statuscake|pingdom|site24x7'
+    # Non-browser HTTP clients and scanners. Real readers use a browser; a
+    # human never sends these as a page-view User-Agent.
+    r'|python-requests|python-urllib|aiohttp|httpx|curl/|wget/|go-http-client|okhttp|apache-httpclient|java/|node-fetch|axios/|got/|scrapy|libwww-perl|http_requester|masscan|zgrab|nmap |nikto|sqlmap|gobuster|dirbuster|ffuf)', re.I
 )
 
 
@@ -100,7 +103,47 @@ def _is_trackable_page(path):
     return True
 
 
+def run_bot_reclassify(app):
+    """One set-based pass over historical page_views, once per process:
+    flag referrer-spam rows and abusive visitor keys (100+ page loads in a
+    single day is a scraper, not a reader) as is_bot = 1 so every report
+    and counter counts humans only. Idempotent; safe to call at every boot.
+    Never raises: analytics must not take down a deploy."""
+    if getattr(app, "_bot_reclassify_done", False):
+        return
+    app._bot_reclassify_done = True
+    try:
+        from analytics_common import _SPAM_PATTERNS
+        conn = get_db()
+        try:
+            if _SPAM_PATTERNS:
+                like = " OR ".join(["LOWER(COALESCE(referrer,'')) LIKE ?"] * len(_SPAM_PATTERNS))
+                conn.execute(
+                    "UPDATE page_views SET is_bot = 1 WHERE is_bot = 0 AND (" + like + ")",
+                    ["%" + p + "%" for p in _SPAM_PATTERNS],
+                )
+            conn.execute(
+                "UPDATE page_views SET is_bot = 1 WHERE is_bot = 0 AND visitor_key IN ("
+                "  SELECT visitor_key FROM ("
+                "    SELECT visitor_key, SUBSTR(CAST(viewed_at AS TEXT), 1, 10) AS day, COUNT(*) AS n"
+                "    FROM page_views WHERE visitor_key IS NOT NULL AND visitor_key <> ''"
+                "    GROUP BY visitor_key, SUBSTR(CAST(viewed_at AS TEXT), 1, 10)"
+                "  ) t WHERE n > 100)"
+            )
+            conn.commit()
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+    except Exception as exc:
+        _log_tracker_failure("historical bot reclassify", exc)
+
+
 def register(app):
+    # Runs before the idempotency guard: the flagging is wanted on every
+    # boot attempt, the handlers only once.
+    run_bot_reclassify(app)
     # Idempotent: wsgi import-time boot and gunicorn post_worker_init run
     # the same registration sequence on the same app object. Re-registering
     # would stack duplicate before/after_request handlers and double-count
@@ -148,8 +191,8 @@ def register(app):
         try:
             conn = get_db()
             conn.execute(
-                'INSERT INTO page_views(path,page_type,content_id,category,visitor_key,referrer,traffic_source,classified) VALUES (?,?,?,?,?,?,?,1)',
-                (path, page_type, content_id, category, visitor_key, referrer, _source(referrer, utm_source)),
+                'INSERT INTO page_views(path,page_type,content_id,category,visitor_key,referrer,traffic_source,classified,user_agent,is_bot) VALUES (?,?,?,?,?,?,?,1,?,0)',
+                (path, page_type, content_id, category, visitor_key, referrer, _source(referrer, utm_source), user_agent[:300]),
             )
             conn.commit()
         except Exception as exc:
@@ -211,8 +254,8 @@ def register(app):
             try:
                 conn = get_db()
                 conn.execute(
-                    'INSERT INTO page_views(path,page_type,content_id,category,visitor_key,referrer,traffic_source,classified,member_id,access_result) VALUES (?,?,?,?,?,?,?,?,?,?)',
-                    (path, page_type, content_id, category, visitor_key, referrer, _source(referrer, utm_source), 1, member_id, access_result),
+                    'INSERT INTO page_views(path,page_type,content_id,category,visitor_key,referrer,traffic_source,classified,member_id,access_result,user_agent,is_bot) VALUES (?,?,?,?,?,?,?,?,?,?,?,0)',
+                    (path, page_type, content_id, category, visitor_key, referrer, _source(referrer, utm_source), 1, member_id, access_result, user_agent[:300]),
                 )
                 conn.commit()
             except Exception as exc:
