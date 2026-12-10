@@ -276,6 +276,7 @@ _SITE_PAGES = [
     {"url": "/store", "title": "The Book Store", "keywords": "store shop books buy antique vintage used new bookstore"},
     {"url": "/store/cart", "title": "Cart", "keywords": "cart checkout basket"},
     {"url": "/find-us", "title": "Find Us", "keywords": "find us location events vendor market where"},
+    {"url": "/services", "title": "Writing Services", "keywords": "services writing santa letter custom letter copywriting content creation technical writing estimate hire"},
     {"url": "/contact", "title": "Contact", "keywords": "contact email message request a book"},
     {"url": "/kwsnyderwriting", "title": "K.W. Snyder Writing", "keywords": "writing fiction membership stories novels"},
 ]
@@ -452,6 +453,7 @@ def sitemap_pages():
         return (str(s).replace("&", "&amp;").replace("<", "&lt;")
                 .replace(">", "&gt;").replace('"', "&quot;"))
     urls = [url_for("find_us", _external=True),
+            url_for("services", _external=True),
             url_for("merch_shop", _external=True),
             url_for("kwsnyderwriting_membership", _external=True),
             url_for("membership_terms", _external=True),
@@ -818,32 +820,179 @@ def submit_reader_feedback(book_id, chapter_id):
     return redirect(url_for("view_chapter", book_id=book_id, chapter_id=chapter_id, feedback_sent="1"))
 
 
+# Contact and services share one fail-closed, server-verified bot check.
+def _turnstile_site_key():
+    if os.environ.get("TURNSTILE_SECRET_KEY", "").strip():
+        return os.environ.get("TURNSTILE_SITE_KEY", "").strip()
+    return ""
+
+
+def _turnstile_ok(message_type):
+    import requests
+
+    secret = os.environ.get("TURNSTILE_SECRET_KEY", "").strip()
+    token = request.form.get("cf-turnstile-response", "")
+    if not _turnstile_site_key() or not token or len(token) > 2048:
+        return False
+    try:
+        res = requests.post(
+            "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+            data={"secret": secret, "response": token}, timeout=(3, 5),
+        )
+        res.raise_for_status()
+        result = res.json()
+    except (ValueError, requests.RequestException):
+        return False
+    host = result.get("hostname") if isinstance(result, dict) else None
+    return bool(host in (app.config["MAIN_DOMAIN"], "www." + app.config["MAIN_DOMAIN"])
+                and result.get("success") is True
+                and result.get("action") == message_type)
+
+
+def _forward_message_email(name, email, subject, message, message_type):
+    """Forward an accepted message to the site owner via the same Resend
+    setup the store already uses. Her address stays in NOTIFY_EMAIL_TO on
+    the server and never appears on the site. Never raises."""
+    try:
+        import json as _json
+        import urllib.request as _urlreq
+        resend_key = (os.environ.get("RESEND_API_KEY") or "").strip()
+        notify_to = (os.environ.get("NOTIFY_EMAIL_TO") or "").strip()
+        if not resend_key or not notify_to:
+            print("[inbox] email forward skipped: RESEND_API_KEY or NOTIFY_EMAIL_TO not set", flush=True)
+            return False
+
+        def _clean(s):
+            return (s or "").replace("\r", " ").replace("\n", " ").strip()
+
+        kind = "Service request" if message_type == "service" else "Website message"
+        body = "\n".join([
+            "New %s from snyderscriptorium.com" % kind.lower(),
+            "",
+            "Name: %s" % _clean(name),
+            "Email: %s" % _clean(email),
+            "Subject: %s" % _clean(subject),
+            "",
+            message or "",
+            "",
+            "---",
+            "The sender address is self-reported and has not been verified.",
+            "It is also saved in your admin inbox: https://www.snyderscriptorium.com/admin#tab-inbox",
+        ])
+        payload = {
+            "from": (os.environ.get("NOTIFY_EMAIL_FROM") or "").strip() or "orders@snyderscriptorium.com",
+            "to": [notify_to],
+            "subject": "[Snyder Scriptorium] New " + kind.lower(),
+            "text": body,
+        }
+        req = _urlreq.Request(
+            "https://api.resend.com/emails",
+            data=_json.dumps(payload).encode("utf-8"),
+            headers={"Authorization": "Bearer " + resend_key, "Content-Type": "application/json",
+                     "User-Agent": "SnyderScriptorium/1.0"},
+            method="POST",
+        )
+        with _urlreq.urlopen(req, timeout=5):
+            return True
+    except Exception:
+        app.logger.warning("Inbox message saved but email forwarding failed")
+        return False
+
+
+_SERVICE_CHOICES = [
+    "Letter from Santa — $5",
+    "Custom letter — $15",
+    "Copywriting project",
+    "Content creation",
+    "Technical writing",
+    "Something else",
+]
+
+
+def _message_form_context(message_type, **extra):
+    ctx = {
+        "turnstile_site_key": _turnstile_site_key(),
+        "message_type": message_type,
+        "service_choices": _SERVICE_CHOICES,
+    }
+    ctx.update(extra)
+    return ctx
+
+
+def _handle_message_submission(message_type):
+    """Shared POST handler for /contact and /services."""
+    template = "services.html" if message_type == "service" else "contact.html"
+    if request.content_length is None or request.content_length > 32768:
+        abort(413)
+    name = request.form.get("name", "").strip()
+    email = request.form.get("email", "").strip()
+    subject = request.form.get("subject", "").strip()
+    message = request.form.get("message", "").strip()
+    service = ""
+    if message_type == "service":
+        service = request.form.get("service", "").strip()
+        subject = "Service request: " + service if service else "Service request"
+
+    def render(**extra):
+        ctx = _message_form_context(message_type, name=name, email=email,
+                                    subject=subject, message=message, service=service, **extra)
+        return render_template(template, **ctx)
+
+    if not _turnstile_site_key():
+        return render(error="This form is temporarily unavailable."), 503
+    if request.form.get("website"):
+        return render(error="The request could not be accepted."), 400
+    import re
+    if (not name or len(name) > 100 or len(email) > 254 or len(subject) > 150
+            or not message or len(message) > 4000
+            or not re.fullmatch(r"[A-Za-z0-9.!#$&'*+/=^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", email)
+            or (message_type == "service" and service not in _SERVICE_CHOICES)):
+        return render(error="Check your name, email and message and try again."), 400
+    if not _turnstile_ok(message_type):
+        return render(error="The bot check did not pass. Please try again."), 400
+    conn = get_db()
+    if _is_email_blocked(conn, email):
+        conn.close()
+        return render(error="The request could not be accepted."), 400
+    conn.execute(
+        "INSERT INTO inbox_messages(message_type, name, email, subject, message) VALUES (?, ?, ?, ?, ?)",
+        (message_type, name, email, subject, message),
+    )
+    conn.commit()
+    conn.close()
+    try:
+        from push_notifications import send_push
+        send_push("New service request" if message_type == "service" else "New website message",
+                  "Open your admin inbox to read it.",
+                  url="/admin#tab-inbox", tag="inbox-" + message_type)
+    except Exception:
+        pass
+    if message_type == "service":
+        _forward_message_email(name, email, subject, message, message_type)
+    return redirect(url_for("services" if message_type == "service" else "contact", sent="1") + ("#service-request" if message_type == "service" else ""), code=303)
+
+
+def _message_success():
+    if request.args.get("sent") == "1":
+        return "Your message was received. Thank you for reaching out."
+
+
 @app.route("/contact", methods=["GET", "POST"])
 def contact():
     if request.method == "POST":
-        name = request.form.get("name", "").strip()
-        email = request.form.get("email", "").strip()
-        subject = request.form.get("subject", "").strip()
-        message = request.form.get("message", "").strip()
-        if not name or not email or not message:
-            return render_template("contact.html", error="Please provide your name, email, and message.", name=name, email=email, subject=subject, message=message)
-        conn = get_db()
-        if _is_email_blocked(conn, email):
-            conn.close()
-            return render_template("contact.html", success="Your message has been sent. Thank you for reaching out.")
-        conn.execute("INSERT INTO inbox_messages(message_type, name, email, subject, message) VALUES (?, ?, ?, ?, ?)", ("contact", name, email, subject, message))
-        conn.commit()
-        conn.close()
-        try:
-            from push_notifications import send_push
-            send_push("New message — %s" % (name or "website"),
-                      subject or (message or "")[:80],
-                      url="/admin#tab-inbox", tag="inbox-contact")
-        except Exception:
-            pass
-        return render_template("contact.html", success="Your message has been sent. Thank you for reaching out.")
-    return render_template("contact.html", subject=request.args.get("subject", ""), message=request.args.get("message", ""))
-    return render_template("contact.html")
+        return _handle_message_submission("contact")
+    return render_template("contact.html",
+                           **_message_form_context("contact",
+                                                   subject=request.args.get("subject", "")[:150],
+                                                   message=request.args.get("message", "")[:4000],
+                                                   success=_message_success()))
+
+
+@app.route("/services", methods=["GET", "POST"])
+def services():
+    if request.method == "POST":
+        return _handle_message_submission("service")
+    return render_template("services.html", **_message_form_context("service", success=_message_success()))
 
 
 # NOTE: /store is served by the store blueprint (store.store_home in store.py),

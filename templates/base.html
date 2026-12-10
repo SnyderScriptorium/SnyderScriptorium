@@ -15,7 +15,7 @@
     {% block og_image %}{% endblock %}
 
     <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=20260814-3">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=20261210-1">
     <link rel="manifest" href="/manifest.webmanifest">
 
     <style>
@@ -53,7 +53,7 @@
             margin-top: 60px !important;
         }
 
-        .site-navigation ul {
+        .site-navigation > ul {
             width: 100% !important;
             margin: 0 auto !important;
             padding: 0 !important;
@@ -110,12 +110,33 @@
     <nav class="site-navigation" aria-label="Main navigation">
         <ul>
             <li><a href="{{ url_for('the_hearth') }}">The Hearth</a></li>
-            <li><a href="{{ url_for('about') }}">About</a></li>
-            <li><a href="{{ url_for('the_blog') }}">The Journal</a></li>
-            <li><a href="{{ url_for('store.store_home') }}">The Scriptorium</a></li>
-            <li><a href="{{ url_for('store.store_cart_page') }}">Cart <span class="store-cart-badge" id="storeCartCount" hidden></span></a></li>
-            <li><a href="{{ url_for('find_us') }}">Find Us</a></li>
-            <li><a href="{{ url_for('merch_shop') }}">Merch Shop</a></li>
+            <li class="nav-dropdown">
+                <button type="button" class="nav-dropdown-toggle" aria-expanded="false">The Journal</button>
+                <ul class="nav-dropdown-menu">
+                    <li><a href="{{ url_for('the_blog') }}">Latest Entries</a></li>
+                    <li><a href="{{ url_for('journalism') }}">Journalism</a></li>
+                    <li><a href="{{ url_for('bookreviews') }}">Book Reviews</a></li>
+                    <li><a href="{{ url_for('book_curations') }}">Book Curations</a></li>
+                    <li><a href="{{ url_for('curiosity_cabinet') }}">Curiosity Cabinet</a></li>
+                </ul>
+            </li>
+            <li class="nav-dropdown">
+                <button type="button" class="nav-dropdown-toggle" aria-expanded="false">The Scriptorium</button>
+                <ul class="nav-dropdown-menu">
+                    <li><a href="{{ url_for('store.store_home') }}">The Book Store</a></li>
+                    <li><a href="{{ url_for('store.store_cart_page') }}">Cart <span class="store-cart-badge" id="storeCartCount" hidden></span></a></li>
+                    <li><a href="{{ url_for('merch_shop') }}">Merch Shop</a></li>
+                </ul>
+            </li>
+            <li><a href="{{ url_for('services') }}">Services</a></li>
+            <li class="nav-dropdown">
+                <button type="button" class="nav-dropdown-toggle" aria-expanded="false">About</button>
+                <ul class="nav-dropdown-menu">
+                    <li><a href="{{ url_for('about') }}">About</a></li>
+                    <li><a href="{{ url_for('find_us') }}">Find Us</a></li>
+                    <li><a href="{{ url_for('contact') }}">Contact</a></li>
+                </ul>
+            </li>
         </ul>
     </nav>
     <form class="site-search" action="{{ url_for('site_search') }}" method="get" role="search" aria-label="Search the site">
@@ -135,6 +156,36 @@
     <p style="font-size:.75rem;"><a href="{{ url_for('scriptsmith_beta') }}" style="color:#8a7a6a;">ScriptSmith Beta</a></p>
 </footer>
 
+<script>
+/* Navigation dropdowns: tap/click toggles (works with a keyboard). */
+(function(){
+  function closeAll(except){
+    document.querySelectorAll('.nav-dropdown.open').forEach(function(dd){
+      if(dd === except) return;
+      dd.classList.remove('open');
+      var t = dd.querySelector('.nav-dropdown-toggle');
+      if(t) t.setAttribute('aria-expanded', 'false');
+    });
+  }
+  document.querySelectorAll('.nav-dropdown-toggle').forEach(function(btn){
+    btn.addEventListener('click', function(e){
+      e.stopPropagation();
+      var dd = btn.parentElement;
+      var willOpen = !dd.classList.contains('open');
+      closeAll(dd);
+      dd.classList.toggle('open', willOpen);
+      btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+  });
+  document.addEventListener('click', function(){ closeAll(null); });
+  document.addEventListener('keydown', function(e){
+    if(e.key !== 'Escape') return;
+    var active = document.activeElement.closest('.nav-dropdown.open');
+    closeAll(null);
+    if(active) active.querySelector('button').focus();
+  });
+})();
+</script>
 <script>
 /* Keep the nav cart badge in sync with the session cart. */
 (function(){

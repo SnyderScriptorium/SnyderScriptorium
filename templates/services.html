@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+
+{% block title %}Writing Services | The Snyder Scriptorium{% endblock %}
+{% block meta_description %}Writing services by K.W. Snyder: personalized letters from Santa, custom letters, copywriting, content creation, and technical writing. Payment by PayPal.{% endblock %}
+
+{% block content %}
+<section class="page-section services-page">
+    <div class="page-header">
+        <h1>Writing Services</h1>
+        <p>Ever had something to say and no idea how to say it? You bring the story, I find the words. Request a personal letter or tell me about your next writing project. Payment is by PayPal.</p>
+    </div>
+
+    <div class="services-grid">
+        <div class="service-card">
+            <h2>Letters from Santa</h2>
+            <p class="service-price">$5</p>
+            <p>A personalized letter from Santa that can mention something your child is proud of this year.</p>
+        </div>
+        <div class="service-card">
+            <h2>Custom Letters</h2>
+            <p class="service-price">$15</p>
+            <p>Thank-you letters people keep, congratulations, apologies that actually sound like you, and the tough ones too. Tell me what you need to say.</p>
+        </div>
+        <div class="service-card">
+            <h2>Copywriting</h2>
+            <p class="service-price">Contact me for an estimate</p>
+            <p>Words that sell for small businesses: product descriptions, ads, flyers, and web copy.</p>
+        </div>
+        <div class="service-card">
+            <h2>Content Creation</h2>
+            <p class="service-price">Contact me for an estimate</p>
+            <p>Blog posts, articles, newsletters, and social content written in your voice.</p>
+        </div>
+        <div class="service-card">
+            <h2>Technical Writing</h2>
+            <p class="service-price">Contact me for an estimate</p>
+            <p>Clear instructions, guides, and documentation that people can actually follow.</p>
+        </div>
+        <div class="service-card service-card-cta">
+            <h2>Start a Request</h2>
+            <p>Tell me what you need below. Requests are free to send. We can discuss the details and arrange payment through PayPal.</p>
+            <p><a class="service-button" href="#service-request">Request a service</a></p>
+        </div>
+    </div>
+
+    <section class="content-section service-request-section" id="service-request">
+        <h2>Start a Request</h2>
+        {% if success %}<p class="form-success" role="status">{{ success }}</p>{% endif %}
+        {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+        <form method="POST" action="{{ url_for('services') }}" class="inbox-form">
+            <div class="hp-field" aria-hidden="true">
+                <label for="website">Website</label>
+                <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
+            </div>
+
+            <label for="name">Name</label>
+            <input id="name" name="name" maxlength="100" autocomplete="name" required value="{{ name|default('') }}">
+
+            <label for="email">Email</label>
+            <input id="email" name="email" type="email" maxlength="254" autocomplete="email" required value="{{ email|default('') }}">
+
+            <label for="service">Which service?</label>
+            <select id="service" name="service" required>
+                <option value="" disabled{% if not service %} selected{% endif %}>Choose one…</option>
+                {% for choice in service_choices %}
+                <option value="{{ choice }}"{% if choice == service %} selected{% endif %}>{{ choice }}</option>
+                {% endfor %}
+            </select>
+
+            <label for="message">Tell me about it</label>
+            <textarea id="message" name="message" required maxlength="4000" placeholder="For a Santa letter, a first name or nickname and one thing Santa should mention. For a project, tell me what you need and when.">{{ message|default('') }}</textarea>
+
+            {% if turnstile_site_key %}
+            <div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-action="service" data-size="flexible"></div>
+            {% endif %}
+
+            {% if not turnstile_site_key %}<p>This form is temporarily unavailable.</p>{% endif %}
+            <button type="submit"{% if not turnstile_site_key %} disabled{% endif %}>Send Request</button>
+            <p class="form-note">Include an email address where I can reach you. We arrange payment through PayPal after we discuss your request. Please don’t include a home address or payment details.</p>
+        </form>
+    </section>
+</section>
+{% endblock %}
+
+{% block scripts %}
+{% if turnstile_site_key %}
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+{% endif %}
+{% endblock %}

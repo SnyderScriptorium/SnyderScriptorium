@@ -1,0 +1,9 @@
+# Writing services: release checklist
+
+- Get review approval for the Services page and navigation before publishing.
+- In Kaitlyn's Cloudflare account, create a Managed Turnstile widget for `snyderscriptorium.com` and `www.snyderscriptorium.com`. In the website's Render service, set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`. Save only until release is approved. Both the public Contact and Services forms refuse submissions when the keys are missing. The server checks each token with Cloudflare and checks its hostname and form action.
+- In Render, verify the already-used store notification setting `NOTIFY_EMAIL_TO` is the recipient Kaitlyn wants for service inquiries. Verify `RESEND_API_KEY` and the existing verified sender configuration (`NOTIFY_EMAIL_FROM`, or the default `orders@snyderscriptorium.com`) without copying secrets into Git or messages. No address is exposed on the Services page and no automatic reply is sent to the visitor. If responding manually, use the business mailbox if the personal address should remain private.
+- Confirm push is already enabled on Kaitlyn's device if she wants notifications outside the portal. Accepted service requests appear unread in the admin inbox either way. If Resend fails, the request remains in that inbox and the website logs a warning.
+- Test after configuration with one known, approved inquiry: verify the real widget succeeds, an unread Service Request is present in the admin inbox, and the forwarding email reaches the agreed recipient. Do not include any actual customer or child information in the test.
+
+Local checks: `python -m unittest discover -s tests -p test_services.py` covers the rendered Services page, the stored request, notification dispatch and refusal paths. Payment is arranged through PayPal after contact; the page does not take payment or promise a turnaround.

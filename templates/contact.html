@@ -39,7 +39,12 @@
         <h2>Send a Message</h2>
         {% if success %}<p>{{ success }}</p>{% endif %}
         {% if error %}<p>{{ error }}</p>{% endif %}
-        <form method="POST">
+        <form method="POST" class="inbox-form">
+            <div class="hp-field" aria-hidden="true">
+                <label for="website">Website</label>
+                <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
+            </div>
+
             <label for="name">Name</label>
             <input id="name" name="name" required value="{{ name|default('') }}">
 
@@ -52,9 +57,17 @@
             <label for="message">Message</label>
             <textarea id="message" name="message" required>{{ message|default('') }}</textarea>
 
-            <button type="submit">Send Message</button>
+            {% if turnstile_site_key %}
+            <div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-action="contact" data-size="flexible"></div>
+            {% endif %}
+
+            {% if not turnstile_site_key %}<p>This form is temporarily unavailable.</p>{% endif %}
+            <button type="submit"{% if not turnstile_site_key %} disabled{% endif %}>Send Message</button>
         </form>
     </section>
 </main>
+{% if turnstile_site_key %}
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+{% endif %}
 </body>
 </html>

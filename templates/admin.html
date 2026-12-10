@@ -170,12 +170,12 @@ async function testAdminPush(){
 try{await api("/api/push/test",{method:"POST"});showStatus("Test push sent — check your notifications.")}catch(e){showStatus(e.message,true)}
 }
 let inboxAll=[],inboxFilter="all",inboxPage=0,inboxSelected=new Set();const INBOX_PAGE_SIZE=15;
-function inboxTypeLabel(t){return {contact:"Contact",reader_feedback:"Reader Feedback",subscriber:"Subscriber",order:"New Order"}[t]||t||"Message"}
+function inboxTypeLabel(t){return {contact:"Contact",service:"Service Request",reader_feedback:"Reader Feedback",subscriber:"Subscriber",order:"New Order"}[t]||t||"Message"}
 function inboxDate(s){try{const d=new Date(s);return isNaN(d)?(s||""):d.toLocaleDateString()+" "+d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}catch(_){return s||""}}
 function inboxSnippet(m){return String(m.message||"").replace(/\s+/g," ").trim().slice(0,90)}
 function setInboxFilter(f){inboxFilter=f;inboxPage=0;inboxSelected.clear();document.querySelectorAll("#inbox [data-ifilter]").forEach(b=>b.className=b.dataset.ifilter===f?"":"light");renderInbox()}
 async function loadInbox(){const list=$("inboxList");if(!list)return;list.innerHTML="Loading inbox...";try{inboxAll=await api("/api/inbox");inboxPage=0;inboxSelected.clear();renderInbox();updateInboxBadge();loadBlockedSenders()}catch(e){list.innerHTML=`<p class='note'>${esc(e.message)}</p>`}}
-function inboxFiltered(){return inboxAll.filter(m=>{if(inboxFilter==="unread")return !m.is_read;if(inboxFilter==="new")return m.status==="new";if(inboxFilter==="contact")return m.message_type==="contact";if(inboxFilter==="orders")return m.message_type==="order";if(inboxFilter==="feedback")return m.message_type==="reader_feedback"||m.message_type==="subscriber";return true})}
+function inboxFiltered(){return inboxAll.filter(m=>{if(inboxFilter==="unread")return !m.is_read;if(inboxFilter==="new")return m.status==="new";if(inboxFilter==="contact")return m.message_type==="contact"||m.message_type==="service";if(inboxFilter==="orders")return m.message_type==="order";if(inboxFilter==="feedback")return m.message_type==="reader_feedback"||m.message_type==="subscriber";return true})}
 function updateInboxBadge(){const el=$("inboxCount");if(!el)return;const n=inboxAll.filter(m=>!m.is_read).length;el.textContent=n?`(${n})`:""}
 function renderInbox(){
 const list=$("inboxList");if(!list)return;

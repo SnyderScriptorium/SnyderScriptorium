@@ -159,3 +159,40 @@ body {
     .site-main { width: min(100% - 20px, 950px); padding: 22px 18px; margin-top: 30px; }
     .store-coming-soon { padding: 34px 22px; }
 }
+
+/* Shared site navigation and writing services. */
+.site-navigation > ul { gap: 8px clamp(12px, 2.6vw, 30px); }
+.site-navigation .nav-dropdown { position: relative; }
+.nav-dropdown-toggle { border: 0; padding: 0; color: #24333B; background: transparent; cursor: pointer; font: 600 1.32rem "Cormorant Garamond", Georgia, serif; letter-spacing: .025em; }
+.nav-dropdown-toggle::after { content: ""; display: inline-block; width: .34em; height: .34em; margin-left: .38em; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-.22em) rotate(45deg); }
+.nav-dropdown-toggle[aria-expanded="true"]::after { transform: translateY(-.06em) rotate(225deg); }
+.site-navigation .nav-dropdown-menu { display: none; position: absolute; z-index: 20; top: 100%; left: 50%; transform: translateX(-50%); min-width: 170px; padding: 5px 0; border: 1px solid #C9B78F; border-radius: 6px; background: #FFFDF8; box-shadow: 0 5px 15px #24333B24; text-align: left; }
+.site-navigation .open .nav-dropdown-menu { display: block; }
+.site-navigation .nav-dropdown-menu a { display: block; padding: 7px 12px; font-size: 1.09rem; white-space: nowrap; }
+.site-navigation :focus-visible, .services-page :focus-visible, .inbox-form :focus-visible { outline: 2px solid #5C4033; outline-offset: 3px; }
+.services-page { --service-paper: #FFFDF8; }
+.services-page .page-header p { max-width: 610px; }
+.services-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.service-card { padding: 17px 21px; background: var(--service-paper); border: 1px solid #C9B78F; border-radius: 7px; }
+.service-card h2, .service-request-section h2 { margin: 0 0 2px; color: #5C4033; font-size: 1.55rem; font-weight: 600; }
+.service-card p { margin: .35rem 0; }
+.service-card .service-price { color: #5C4033; font-weight: 600; }
+.service-card-cta { background: #f3e7d1; }
+.service-button, .inbox-form button { display: inline-block; padding: 8px 15px; border: 1px solid #5C4033; border-radius: 5px; background: #5C4033; color: #FFFDF8; text-decoration: none; font: 600 1.04rem/1.3 "Cormorant Garamond", Georgia, serif; cursor: pointer; }
+.inbox-form button:disabled { opacity: .55; cursor: not-allowed; }
+.service-request-section { scroll-margin-top: 16px; max-width: 620px; margin: 32px auto 0; }
+.inbox-form { display: grid; gap: 7px; }
+.inbox-form label { font-weight: 600; }
+.inbox-form input, .inbox-form select, .inbox-form textarea { width: 100%; margin-bottom: 5px; padding: 9px 11px; background: #FFFDF8; border: 1px solid #9c8a6c; color: #24333B; border-radius: 5px; font: inherit; font-size: max(16px, 1rem); }
+.inbox-form textarea { min-height: 116px; resize: vertical; }
+.inbox-form button { justify-self: start; }
+.inbox-form .form-note { margin: 4px 0 0; color: #51473d; }
+.hp-field { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.form-error { color: #892c24; }
+.form-success { color: #30513e; }
+@media (max-width: 620px) {
+    .services-grid { grid-template-columns: 1fr; }
+    .site-navigation a, .nav-dropdown-toggle { font-size: 1.16rem; }
+    .site-navigation .nav-dropdown:nth-child(3) .nav-dropdown-menu { left: auto; right: 0; transform: none; }
+    .inbox-form .cf-turnstile { width: 100%; }
+}
