@@ -228,7 +228,7 @@ def public_banner_frame(size):
     key, width, height = _AD_UNITS[size]
     options = {'key': key, 'width': width, 'height': height, 'format': 'iframe', 'params': {}}
     return Response(render_template('banner_frame.html', options=options, key=key), headers={
-        'Content-Security-Policy': 'sandbox allow-scripts allow-popups; frame-ancestors \'self\'; base-uri \'none\'; object-src \'none\'; form-action \'none\'',
+        'Content-Security-Policy': 'sandbox allow-scripts; frame-ancestors \'self\'; base-uri \'none\'; object-src \'none\'; form-action \'none\'',
         'Referrer-Policy': 'no-referrer',
         'X-Robots-Tag': 'noindex, nofollow',
         'Cache-Control': 'no-store',

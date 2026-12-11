@@ -32,9 +32,9 @@
     const frame = document.createElement('iframe');
     frame.className = 'public-banner__frame';
     frame.title = 'Advertisement from Adsterra';
-    // No same-origin, top navigation, forms or downloads. User-clicked popup
-    // tabs inherit sandbox restrictions; do not give vendor code page access.
-    frame.setAttribute('sandbox', 'allow-scripts allow-popups');
+    // Scripts run inside the frame. No popups, same-origin access, top
+    // navigation, forms or downloads.
+    frame.setAttribute('sandbox', 'allow-scripts');
     frame.referrerPolicy = 'no-referrer';
     slot.append(label, frame);
     let loaded = null;
