@@ -25,6 +25,7 @@ STORE_VISIBLE = True
 ALLOWED_STATUS = {"draft", "active", "archived"}
 ALLOWED_CONDITIONS = {"new", "used"}
 ALLOWED_SECTIONS = {"Antique", "Vintage", "Used", "New"}
+PUBLIC_STORE_SHELVES = {"vintage": "Vintage", "new": "New", "used": "Used"}
 
 
 def canonical_section(value):
@@ -593,12 +594,28 @@ def _product_values(product):
 
 @store_bp.route("/store")
 def store_home():
+    return _render_public_store()
+
+
+@store_bp.route("/store/shelf/<shelf>")
+def store_shelf(shelf):
+    section = PUBLIC_STORE_SHELVES.get(shelf)
+    if section is None:
+        abort(404)
+    return _render_public_store(section)
+
+
+def _render_public_store(section=None):
     if not STORE_VISIBLE:
         return redirect(url_for("the_hearth"))
     conn = get_db()
     rows = active_products(conn)
     conn.close()
-    return render_template("store.html", products=[public_dict(row) for row in rows])
+    products = [public_dict(row) for row in rows]
+    if section:
+        products = [product for product in products if product["section"] == section]
+    return render_template("store.html", products=products, initial_shelf=section,
+                           public_shelf_sections=PUBLIC_STORE_SHELVES.values())
 
 
 @store_bp.route("/store/subscribe", methods=["POST"])

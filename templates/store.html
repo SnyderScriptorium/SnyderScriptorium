@@ -119,11 +119,15 @@
         {% if sec == '' %}{% set shelf_books = products|list %}{% else %}{% set shelf_books = products|selectattr('section', 'equalto', sec)|list %}{% endif %}
         {% set ns = namespace(n=0) %}
         {% for p in shelf_books %}{% if p.stock_quantity|int > 0 or p.backorder %}{% set ns.n = ns.n + 1 %}{% endif %}{% endfor %}
-        {% if ns.n > 0 %}
+        {% if ns.n > 0 and not initial_shelf %}
         <section class="shelf-row" aria-label="{{ shelf_title }}">
             <div class="shelf-row-head">
                 <h2>{{ shelf_title }}</h2>
+                {% if not preview and sec in public_shelf_sections %}
+                <a class="shelf-see-all" href="{{ url_for('store.store_shelf', shelf=sec|lower) }}" aria-label="See all {{ sec }} Books">See all &rarr;</a>
+                {% else %}
                 <button class="shelf-see-all" type="button" data-shelf-section="{{ 'All' if sec == '' else sec }}">See all &rarr;</button>
+                {% endif %}
             </div>
             <div class="shelf-track">
                 {% set ns = namespace(n=0) %}
@@ -161,11 +165,11 @@
             <h3>Filters</h3>
             <button class="filter-clear" id="filterClearAll" type="button">Clear all</button>
         </div>
-        <div class="filter-group" id="filterConditionGroup">
+        {% if not initial_shelf %}<div class="filter-group" id="filterConditionGroup">
             <h4>Condition</h4>
             <div class="filter-cond" id="filterCondBtns" role="group" aria-label="Filter by condition"></div>
         </div>
-        <div class="filter-group">
+        {% endif %}<div class="filter-group">
             <h4>Genre</h4>
             <div id="genreFilterList"></div>
         </div>
@@ -179,8 +183,8 @@
         <button class="filter-done" id="filterDoneBtn" type="button">Show books</button>
     </aside>
     <div class="store-main">
-    <button class="shelf-see-all" id="backToShelvesBtn" type="button">&larr; Back to shelves</button>
-    <h2 id="storeMainTitle" class="store-main-title">All Books</h2>
+    {% if initial_shelf %}<a class="shelf-see-all" href="{{ url_for('store.store_home') }}">&larr; Back to shelves</a>{% else %}<button class="shelf-see-all" id="backToShelvesBtn" type="button">&larr; Back to shelves</button>{% endif %}
+    <h2 id="storeMainTitle" class="store-main-title">{{ initial_shelf ~ ' Books' if initial_shelf else 'All Books' }}</h2>
     <div id="storeGrid" class="store-grid">
         {% for p in products %}
         {% if preview %}
@@ -285,7 +289,8 @@
     {id:'o25',label:'$25 & above',test:p=>p>25}
   ];
   const CONDITIONS=['','Antique','Vintage','Used','New'];
-  let section='', genres=new Set(), priceBands=new Set(), stockOnly=false;
+  const initialShelf={{ (initial_shelf|default('', true))|tojson }};
+  let section=initialShelf, genres=new Set(), priceBands=new Set(), stockOnly=false;
   let letter='', query='', page=1, onReviewsTab=false;
 
   function sectionLabel(){
@@ -386,7 +391,7 @@
   }
 
   function clearAllFilters(){
-    section='';letter='';query='';genres.clear();priceBands.clear();stockOnly=false;
+    section=initialShelf;letter='';query='';genres.clear();priceBands.clear();stockOnly=false;
     if(inStockOnly) inStockOnly.checked=false;
     if(search) search.value='';
     letters.forEach(x=>x.classList.toggle('active',x.dataset.letter===''));
@@ -523,7 +528,7 @@
     if(filterBackdrop) filterBackdrop.classList.remove('open');
   }
 
-  if(storeTabBtn) storeTabBtn.addEventListener('click',()=>{showBooksView();window.scrollTo({top:0,behavior:'smooth'});});
+  if(storeTabBtn) storeTabBtn.addEventListener('click',()=>{if(initialShelf) showGridView(); else showBooksView();window.scrollTo({top:0,behavior:'smooth'});});
   if(reviewsTabBtn) reviewsTabBtn.addEventListener('click',showReviewsView);
   var backBtn=document.getElementById('backToShelvesBtn');
   if(backBtn) backBtn.addEventListener('click',()=>{showRowsView();window.scrollTo({top:0,behavior:'smooth'});});
@@ -552,7 +557,7 @@
   buildConditionBtns();
   buildGenreFilters();
   buildPriceFilters();
-  showBooksView();
+  if(initialShelf && grid) showGridView(); else showBooksView();
   apply();
   var subBtn=document.getElementById('subscribeBtn');
   if(subBtn) subBtn.addEventListener('click',function(){
@@ -614,7 +619,7 @@
 
 /* ---- Shelf rows: "See all" applies that section's filter and jumps to the grid ---- */
 (function(){
-  document.querySelectorAll('.shelf-see-all').forEach(function(btn){
+  document.querySelectorAll('[data-shelf-section]').forEach(function(btn){
     btn.addEventListener('click', function(){
       var sec = btn.getAttribute('data-shelf-section');
       var condBtn = null;

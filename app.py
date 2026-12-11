@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify, abort, g, Response, send_from_directory
+from jinja2 import TemplateNotFound
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from database import get_db as database_get_db, init_db as database_init_db, insert_and_get_id, using_postgres
@@ -229,7 +230,7 @@ def domain_urls():
 
 _BANNER_FOOTER_ENDPOINTS = frozenset({
     'the_hearth', 'the_blog', 'journalism', 'book_curations', 'bookreviews',
-    'curiosity_cabinet', 'view_post', 'store.store_home',
+    'curiosity_cabinet', 'view_post', 'store.store_home', 'store.store_shelf',
 })
 _BANNER_WIDTH_HINT = 'Sec-CH-Viewport-Width'
 
@@ -248,10 +249,23 @@ def literal_banner_footer():
     if _eligible_banner_page():
         raw = request.headers.get(_BANNER_WIDTH_HINT, '').rsplit(',', 1)[-1].strip()
         width = int(raw) if raw.isascii() and raw.isdecimal() and len(raw) <= 5 else 0
-        if width >= 792:
-            unit = 'ads/leaderboard.html'
-        elif width >= 320:
-            unit = 'ads/mobile.html'
+        size = 'leaderboard' if width >= 792 else 'mobile' if width >= 320 else None
+        if size and request.endpoint == 'store.store_shelf':
+            from store import PUBLIC_STORE_SHELVES
+            shelf = request.view_args.get('shelf')
+            if shelf in PUBLIC_STORE_SHELVES:
+                # Never fall back to shared codes on a distinct shelf. Ship the
+                # dedicated pair together, after both placements are approved.
+                prefix = f'ads/store-{shelf}'
+                try:
+                    for variant in ('mobile', 'leaderboard'):
+                        app.jinja_env.get_template(f'{prefix}-{variant}.html')
+                except TemplateNotFound:
+                    pass
+                else:
+                    unit = f'{prefix}-{size}.html'
+        elif size:
+            unit = f'ads/{size}.html'
     return {'literal_footer_banner': unit}
 
 
