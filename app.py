@@ -229,8 +229,7 @@ def domain_urls():
 
 _BANNER_FOOTER_ENDPOINTS = frozenset({
     'the_hearth', 'the_blog', 'journalism', 'book_curations', 'bookreviews',
-    'curiosity_cabinet', 'view_post', 'about', 'find_us', 'store.store_home',
-    'store.store_book',
+    'curiosity_cabinet', 'view_post', 'store.store_home',
 })
 _BANNER_WIDTH_HINT = 'Sec-CH-Viewport-Width'
 
