@@ -219,8 +219,14 @@
     </div>
     {% else %}
     <div class="store-empty">
+        {% if initial_shelf %}
+        <a class="shelf-see-all" href="{{ url_for('store.store_home') }}">&larr; Back to shelves</a>
+        <h2>{{ initial_shelf }} Books</h2>
+        <p>No books are currently listed on this shelf.</p>
+        {% else %}
         <h2>Stocking the shelves…</h2>
         <p>The Scriptorium's collection is being gathered, photographed, and described — new arrivals are on their way. Please check back soon.</p>
+        {% endif %}
     </div>
     {% endif %}
     <div class="store-request" id="storeRequest">
