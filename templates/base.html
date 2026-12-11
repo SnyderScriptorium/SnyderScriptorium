@@ -19,7 +19,7 @@
     <link rel="manifest" href="/manifest.webmanifest">
 
     <link rel="stylesheet" href="{{ url_for('static', filename='hearth-layout.css') }}?v=2">
-    {% if public_banner_ads %}<link rel="stylesheet" href="{{ url_for('static', filename='public-banners.css') }}">{% endif %}
+    {% if public_banner_ads %}<link rel="stylesheet" href="{{ url_for('static', filename='public-banners.css') }}?v=2">{% endif %}
     {% block head %}{% endblock %}
 </head>
 <body>
@@ -60,10 +60,10 @@
     <main class="site-main{% if request.endpoint == 'the_hearth' %} hearth-main{% endif %}" id="main-content">
         {% block content %}{% endblock %}
         {% if public_banner_ads and request.endpoint == 'view_post' and post is defined and (post['content']|striptags).split()|length >= 350 %}
-        <aside class="public-banner public-banner--article" data-banner="rectangle" aria-label="Advertisement at the end of the article" hidden></aside>
+        <aside class="public-banner public-banner--article" data-banner="rectangle" aria-label="Advertisement at the end of the article" hidden>{% include 'public_banner_direct.html' %}</aside>
         {% endif %}
     </main>
-    {% if public_banner_ads %}<aside class="public-banner public-banner--footer" data-banner="footer" aria-label="Footer advertisement" hidden></aside>{% endif %}
+    {% if public_banner_ads %}<aside class="public-banner public-banner--footer" data-banner="footer" aria-label="Footer advertisement" hidden>{% include 'public_banner_direct.html' %}</aside>{% endif %}
     <footer class="site-footer hearth-footer">
         <p>&copy; 2026 The Snyder Scriptorium</p>
         <div><a href="{{ url_for('contact') }}">Contact</a><a href="{{ url_for('scriptsmith_beta') }}">ScriptSmith Beta</a><a href="{{ url_for('admin_login_page') }}">Admin Login</a></div>
@@ -109,7 +109,6 @@
   }
 })();
 </script>
-{% if public_banner_ads %}<script src="{{ url_for('static', filename='public-banners.js') }}" defer></script>{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

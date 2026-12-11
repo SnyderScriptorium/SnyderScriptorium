@@ -1,25 +1,22 @@
-from pathlib import Path
 import unittest
 from unittest.mock import patch
+from test_membership_pause import app
 
-from app import app
 
-
-class BannerFrameTests(unittest.TestCase):
-    def test_banner_frames_allow_scripts_but_not_popups(self):
+class DirectBannerTests(unittest.TestCase):
+    def test_public_allowlist_and_exclusions(self):
+        main = 'https://www.snyderscriptorium.com'
         client = app.test_client()
-        host = 'https://www.snyderscriptorium.com'
-        with patch.dict('os.environ', PUBLIC_BANNER_ADS='1'), patch.dict(app.config, MAIN_DOMAIN='snyderscriptorium.com'):
-            for slot in ('desktop', 'mobile', 'rectangle'):
-                reply = client.get('/api/banner-frame/' + slot, base_url=host,
-                                   headers={'Sec-Fetch-Dest': 'iframe'})
-                self.assertEqual(reply.status_code, 200)
-                policy = reply.headers['Content-Security-Policy']
-                self.assertEqual(policy.split(';', 1)[0], 'sandbox allow-scripts')
-                self.assertIn("form-action 'none'", policy)
-                self.assertIn("frame-ancestors 'self'", policy)
-                self.assertEqual(reply.headers['Referrer-Policy'], 'no-referrer')
-            self.assertEqual(client.get('/api/banner-frame/desktop', base_url=host).status_code, 404)
-        script = (Path(app.static_folder) / 'public-banners.js').read_text()
-        self.assertIn("frame.setAttribute('sandbox', 'allow-scripts');", script)
-        self.assertNotIn('allow-popups', script)
+        with patch.dict('os.environ', PUBLIC_BANNER_ADS='1'):
+            for url in ('/', '/blog', '/store'):
+                response = client.get(url, base_url=main)
+                self.assertIn(b'https://bauval.org/22/', response.data)
+            for url in ('/contact','/services','/admin/login','/store/cart','/store/checkout/cancel','/kwsnyderwriting/membership','/kwsnyderwriting/login','/kwsnyderwriting/short-stories','/search?q=book','/api/banner-frame/desktop'):
+                response = client.get(url, base_url=main, follow_redirects=True)
+                self.assertNotIn(b'https://bauval.org/22/', response.data, url)
+            self.assertNotIn(b'https://bauval.org/22/', client.get('/', base_url='https://www.kwsnyderwriting.com').data)
+            with client.session_transaction() as session:
+                session['member_logged_in'] = True
+            self.assertNotIn(b'https://bauval.org/22/', client.get('/').data)
+        with patch.dict('os.environ', PUBLIC_BANNER_ADS='0'):
+            self.assertNotIn(b'https://bauval.org/22/', client.get('/', base_url=main).data)

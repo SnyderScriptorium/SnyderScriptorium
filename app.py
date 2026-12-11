@@ -165,7 +165,7 @@ def enforce_writing_publication():
 
 
 def enforce_retired_post():
-    return Response(render_template('blog_templates/library_retired.html'), 410, headers={
+    return Response(render_template('blog_templates/library_retired.html', public_banner_ads=False), 410, headers={
         'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex',
     })
 
@@ -243,8 +243,11 @@ def public_banner_placements():
         os.environ.get('PUBLIC_BANNER_ADS', '1') == '1'
         and host in {main, 'www.' + main}
         and request.endpoint in _AD_PAGES
-        and not require_admin()
-    )}
+        and not (require_admin() or require_member() or session.get('pending_signup_id'))
+    ), 'public_banner_units': {
+        slot: {'key': key, 'width': width, 'height': height, 'format': 'iframe', 'params': {}}
+        for slot, (key, width, height) in _AD_UNITS.items()
+    }}
 
 
 _AD_UNITS = {
@@ -252,23 +255,6 @@ _AD_UNITS = {
     'mobile': ('c0d16a6c788000a64dcdc7011afd4972', 320, 50),
     'rectangle': ('deea84c50e40e79d8b5699e36ae3a7cd', 300, 250),
 }
-
-
-@app.get('/api/banner-frame/<size>')
-def public_banner_frame(size):
-    host = request.host.split(':', 1)[0].lower()
-    main = app.config['MAIN_DOMAIN'].removeprefix('www.')
-    if (os.environ.get('PUBLIC_BANNER_ADS', '1') != '1' or host not in {main, 'www.' + main}
-            or size not in _AD_UNITS or request.headers.get('Sec-Fetch-Dest') != 'iframe'):
-        abort(404)
-    key, width, height = _AD_UNITS[size]
-    options = {'key': key, 'width': width, 'height': height, 'format': 'iframe', 'params': {}}
-    return Response(render_template('banner_frame.html', options=options, key=key), headers={
-        'Content-Security-Policy': 'sandbox allow-scripts; frame-ancestors \'self\'; base-uri \'none\'; object-src \'none\'; form-action \'none\'',
-        'Referrer-Policy': 'no-referrer',
-        'X-Robots-Tag': 'noindex, nofollow',
-        'Cache-Control': 'no-store',
-    })
 
 
 @app.before_request

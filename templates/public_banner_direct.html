@@ -1,0 +1,22 @@
+<p class="public-banner__label">Advertisement</p>
+<div class="public-banner__creative">
+<script data-cfasync="false">
+(() => {
+  const slot = document.currentScript.closest('[data-banner]');
+  const units = {{ public_banner_units|tojson }};
+  const article = slot.dataset.banner === 'rectangle';
+  const container = slot.parentElement;
+  const style = getComputedStyle(container);
+  const width = article
+    ? container.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd)
+    : Math.min(document.documentElement.clientWidth, container.clientWidth + (window.matchMedia('(max-width:343px)').matches ? 24 : 0));
+  const unit = article ? (width >= 300 ? units.rectangle : null)
+    : (width >= 728 ? units.desktop : width >= 320 ? units.mobile : null);
+  if (!unit) return;
+  slot.hidden = false;
+  window.atOptions = unit;
+  // Parser insertion matches the supplied banner tag's loading order.
+  document.write('<script data-cfasync="false" src="https://bauval.org/22/' + unit.key + '"><\/script>');
+})();
+</script>
+</div>
