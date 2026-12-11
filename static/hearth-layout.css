@@ -43,3 +43,5 @@
 .site-shell .service-card-cta { background: #F3E7CB; }
 .site-shell :is(.service-button, .inbox-form button) { min-height: 44px; display: inline-flex; align-items: center; background: var(--hearth-forest); border-color: var(--hearth-forest); color: #FFF7E8; font: 600 .9rem/1.35 system-ui,sans-serif; }
 @media(max-width:460px){ .services-hero { padding: 20px; } }
+
+.hearth-writing.hearth-writing--single { grid-template-columns:minmax(0,1fr); }
