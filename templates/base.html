@@ -44,7 +44,6 @@
                 <a href="{{ url_for('the_hearth') }}"{% if request.endpoint == 'the_hearth' %} aria-current="page"{% endif %}>The Hearth</a>
                 <a href="{{ url_for('store.store_home') }}"{% if on_store %} aria-current="{{ 'page' if request.endpoint == 'store.store_home' else 'location' }}"{% endif %}>Bookstore</a>
                 <a href="{{ url_for('the_blog') }}"{% if on_journal %} aria-current="{{ 'page' if request.endpoint == 'the_blog' else 'location' }}"{% endif %}>The Journal</a>
-                <a href="{{ url_for('kwsnyderwriting_membership') }}"{% if request.path.startswith('/kwsnyderwriting') %} aria-current="location"{% endif %}>K.W. Snyder Writing</a>
                 <a href="{{ url_for('services') }}"{% if request.endpoint == 'services' %} aria-current="page"{% endif %}>Writing Services</a>
                 <hr>
                 <a href="{{ url_for('about') }}"{% if request.endpoint == 'about' %} aria-current="page"{% endif %}>About</a>
