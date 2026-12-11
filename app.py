@@ -165,7 +165,7 @@ def enforce_writing_publication():
 
 
 def enforce_retired_post():
-    return Response(render_template('blog_templates/library_retired.html'), 410, headers={
+    return Response(render_template('blog_templates/library_retired.html', literal_footer_banner=None), 410, headers={
         'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex',
     })
 
@@ -225,6 +225,45 @@ def domain_urls():
     return {"main_site_url": main_site_url, "kw_site_url": kw_site_url, "is_kw_domain": is_kw_domain,
             "membership_signup_open": membership_signup_open(),
             "writing_library_published": writing_library_published()}
+
+
+_BANNER_FOOTER_ENDPOINTS = frozenset({
+    'the_hearth', 'the_blog', 'journalism', 'book_curations', 'bookreviews',
+    'curiosity_cabinet', 'view_post', 'about', 'find_us', 'store.store_home',
+    'store.store_book',
+})
+_BANNER_WIDTH_HINT = 'Sec-CH-Viewport-Width'
+
+
+def _eligible_banner_page():
+    host = request.host.split(':', 1)[0].lower()
+    main = app.config['MAIN_DOMAIN'].removeprefix('www.')
+    return (os.environ.get('PUBLIC_BANNER_ADS', '1') == '1'
+            and host in {main, 'www.' + main}
+            and request.endpoint in _BANNER_FOOTER_ENDPOINTS
+            and not (require_admin() or require_member() or session.get('pending_signup_id')))
+
+
+@app.context_processor
+def literal_banner_footer():
+    unit = None
+    if _eligible_banner_page():
+        raw = request.headers.get(_BANNER_WIDTH_HINT, '').rsplit(',', 1)[-1].strip()
+        width = int(raw) if raw.isascii() and raw.isdecimal() and len(raw) <= 5 else 0
+        if width >= 792:
+            unit = 'ads/leaderboard.html'
+        elif width >= 320:
+            unit = 'ads/mobile.html'
+    return {'literal_footer_banner': unit}
+
+
+@app.after_request
+def declare_banner_viewport_hint(response):
+    if _eligible_banner_page() and response.status_code == 200 and response.mimetype == 'text/html':
+        response.headers['Accept-CH'] = _BANNER_WIDTH_HINT
+        response.headers['Critical-CH'] = _BANNER_WIDTH_HINT
+        response.vary.add(_BANNER_WIDTH_HINT)
+    return response
 
 
 @app.before_request

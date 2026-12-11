@@ -19,6 +19,7 @@
     <link rel="manifest" href="/manifest.webmanifest">
 
     <link rel="stylesheet" href="{{ url_for('static', filename='hearth-layout.css') }}?v=2">
+    {% if literal_footer_banner %}<link rel="stylesheet" href="{{ url_for('static', filename='literal-banner-footer.css') }}">{% endif %}
     {% block head %}{% endblock %}
 </head>
 <body>
@@ -59,6 +60,12 @@
     <main class="site-main{% if request.endpoint == 'the_hearth' %} hearth-main{% endif %}" id="main-content">
         {% block content %}{% endblock %}
     </main>
+    {% if literal_footer_banner %}
+    <aside class="literal-banner-footer" aria-label="Footer advertisement">
+        <p>Advertisement</p>
+        {% include literal_footer_banner %}
+    </aside>
+    {% endif %}
     <footer class="site-footer hearth-footer">
         <p>&copy; 2026 The Snyder Scriptorium</p>
         <div><a href="{{ url_for('contact') }}">Contact</a><a href="{{ url_for('scriptsmith_beta') }}">ScriptSmith Beta</a><a href="{{ url_for('admin_login_page') }}">Admin Login</a></div>
