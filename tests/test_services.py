@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -5,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import database
 import inbox_admin_routes  # registers Find Us
-from app import app, _SERVICE_CHOICES
+from app import app, _SERVICE_CHOICES, _forward_message_email
 from store import store_bp
 
 
@@ -52,6 +53,21 @@ class ServicesTests(unittest.TestCase):
         self.assertFalse(self.rows()[0]['is_read'])
         forward.assert_called_once()
         push.assert_called_once()
+
+    @patch('urllib.request.urlopen')
+    def test_forward_uses_only_services_recipient(self, send):
+        with patch.dict(os.environ, RESEND_API_KEY='fixture-key',
+                        NOTIFY_EMAIL_TO='orders@example.test',
+                        SERVICES_NOTIFY_EMAIL_TO='services@example.test'):
+            self.assertTrue(_forward_message_email('Test', 'sender@example.test',
+                                                  'Service request', 'Example', 'service'))
+        payload = json.loads(send.call_args.args[0].data)
+        self.assertEqual(payload['to'], ['services@example.test'])
+        with patch.dict(os.environ, RESEND_API_KEY='fixture-key',
+                        NOTIFY_EMAIL_TO='orders@example.test', SERVICES_NOTIFY_EMAIL_TO=''):
+            self.assertFalse(_forward_message_email('Test', 'sender@example.test',
+                                                   'Service request', 'Example', 'service'))
+        send.assert_called_once()
 
     def test_rejects_spam_without_sending(self):
         for extra in ({'website': 'not blank'}, {'cf-turnstile-response': ''}, {'service': 'unlisted'}, {'email': 'x@y.test?bcc=z'}):
