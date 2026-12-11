@@ -20,6 +20,8 @@ class LibraryUnpublishTests(unittest.TestCase):
         with app.test_client() as client:
             for origin in ('https://www.snyderscriptorium.com', 'https://www.kwsnyderwriting.com'):
                 with patch.dict('os.environ', WRITING_LIBRARY_PUBLICATION='unpublished', WRITING_MEMBERSHIP_SIGNUPS='open'):
+                    if 'kwsnyderwriting.com' in origin:
+                        self.assertEqual(client.get('/', base_url=origin).status_code, 410)
                     for path in ('/kwsnyderwriting', '/kwsnyderwriting/post/1', '/kwsnyderwriting/poems', '/kwsnyderwriting/novel/1', '/kwsnyderwriting/novel/1/chapter/1', f'/blog/post/{fiction}'):
                         resp = client.get(path, base_url=origin)
                         self.assertEqual(resp.status_code, 410, path)
@@ -36,4 +38,5 @@ class LibraryUnpublishTests(unittest.TestCase):
                     self.assertIn(b'front-signin-email', support.data)
                     self.assertNotIn(b'id="panel-signup"',support.data)
                     self.assertEqual(client.post('/kwsnyderwriting/novel/1/chapter/1/feedback', base_url=origin).status_code, 410)
-                self.assertIn(b'LanternFable', client.get(f'/blog/post/{fiction}', base_url=origin).data)
+                with patch.dict('os.environ', WRITING_LIBRARY_PUBLICATION='published'):
+                    self.assertIn(b'LanternFable', client.get(f'/blog/post/{fiction}', base_url=origin).data)

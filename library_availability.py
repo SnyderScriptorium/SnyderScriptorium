@@ -10,4 +10,4 @@ WRITING_CATEGORIES = ('kwsnyderwriting', 'kw_short_stories', 'kw_poems', 'kw_vig
 
 
 def writing_library_published():
-    return os.environ.get('WRITING_LIBRARY_PUBLICATION', 'published') == 'published'
+    return os.environ.get('WRITING_LIBRARY_PUBLICATION', 'unpublished') == 'published'

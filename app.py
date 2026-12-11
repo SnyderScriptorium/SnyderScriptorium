@@ -288,6 +288,8 @@ def route_kw_domain():
     if request.path.startswith("/kwsnyderwriting"):
         return None
     if request.path == "/":
+        if not writing_library_published():
+            return enforce_retired_post()
         return redirect(url_for("member_login"))
     return None
 

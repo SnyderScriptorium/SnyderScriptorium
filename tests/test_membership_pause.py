@@ -15,7 +15,7 @@ from wsgi import app
 
 class MembershipPauseTests(unittest.TestCase):
     def test_signup_checkout_blocked_on_both_domains(self):
-        with patch.dict('os.environ', WRITING_MEMBERSHIP_SIGNUPS='closed'), app.test_client() as client:
+        with patch.dict('os.environ', WRITING_LIBRARY_PUBLICATION='published', WRITING_MEMBERSHIP_SIGNUPS='closed'), app.test_client() as client:
             for origin in ('https://www.snyderscriptorium.com', 'https://www.kwsnyderwriting.com'):
                 page = client.get('/kwsnyderwriting/membership?tab=signup', base_url=origin)
                 self.assertIn(b'New memberships are closed', page.data)
@@ -33,7 +33,7 @@ class MembershipPauseTests(unittest.TestCase):
                     self.assertEqual(checkout.json['error'], 'Your cart is empty.')
 
     def test_existing_paid_member_still_sees_library_button(self):
-        with patch.dict('os.environ', WRITING_MEMBERSHIP_SIGNUPS='closed'), app.test_client() as client:
+        with patch.dict('os.environ', WRITING_LIBRARY_PUBLICATION='published', WRITING_MEMBERSHIP_SIGNUPS='closed'), app.test_client() as client:
             with client.session_transaction() as state:
                 state.update(member_logged_in=True, member_id=1, member_reauth_ok=True)
             with patch('app.get_member_access', return_value={'has_access':True, 'paid_through_at':None}):
@@ -42,6 +42,6 @@ class MembershipPauseTests(unittest.TestCase):
                 self.assertEqual(client.get('/kwsnyderwriting').status_code, 200)
 
     def test_reversible_switch(self):
-        with patch.dict('os.environ', WRITING_MEMBERSHIP_SIGNUPS='open'), app.test_client() as client:
+        with patch.dict('os.environ', WRITING_LIBRARY_PUBLICATION='published', WRITING_MEMBERSHIP_SIGNUPS='open'), app.test_client() as client:
             page = client.get('/kwsnyderwriting/membership')
             self.assertIn(b'id="panel-signup"',page.data)
