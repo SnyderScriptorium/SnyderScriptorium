@@ -1,0 +1,9 @@
+.public-banner { max-width:100%; margin:28px auto 0; text-align:center; color:#5e5242; }
+.public-banner[hidden] { display:none; }
+.public-banner--footer { grid-column:1/-1; width:100%; padding-block-start:13px; border-block-start:1px solid #b39a72; }
+.public-banner--article { width:100%; max-width:780px; padding-block-start:13px; border-block-start:1px solid #d2bc95; }
+.public-banner__label { margin:0 0 7px; font:600 11px/1.25 system-ui,sans-serif; text-transform:uppercase; letter-spacing:.12em; }
+.public-banner__frame { display:block; margin:auto; border:0; background:#f6ebd3; }
+@media (max-width:343px) {
+  .site-shell>.public-banner--footer { width:calc(100% + 24px); max-width:none; margin-inline:-12px; }
+}

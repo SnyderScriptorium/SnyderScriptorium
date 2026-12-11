@@ -191,6 +191,50 @@ def domain_urls():
     return {"main_site_url": main_site_url, "kw_site_url": kw_site_url, "is_kw_domain": is_kw_domain}
 
 
+_AD_PAGES = frozenset({
+    'the_hearth', 'the_blog', 'journalism', 'book_curations', 'bookreviews',
+    'curiosity_cabinet', 'view_post', 'about', 'find_us', 'store.store_home',
+    'store.store_book',
+})
+
+
+@app.context_processor
+def public_banner_placements():
+    # Keep third-party ads off member, admin, checkout, search and inquiry pages.
+    host = request.host.split(':', 1)[0].lower()
+    main = app.config['MAIN_DOMAIN'].removeprefix('www.')
+    return {'public_banner_ads': (
+        os.environ.get('PUBLIC_BANNER_ADS', '1') == '1'
+        and host in {main, 'www.' + main}
+        and request.endpoint in _AD_PAGES
+        and not require_admin()
+    )}
+
+
+_AD_UNITS = {
+    'desktop': ('87d70676bc34642d33ed29147218a06c', 728, 90),
+    'mobile': ('c0d16a6c788000a64dcdc7011afd4972', 320, 50),
+    'rectangle': ('deea84c50e40e79d8b5699e36ae3a7cd', 300, 250),
+}
+
+
+@app.get('/api/banner-frame/<size>')
+def public_banner_frame(size):
+    host = request.host.split(':', 1)[0].lower()
+    main = app.config['MAIN_DOMAIN'].removeprefix('www.')
+    if (os.environ.get('PUBLIC_BANNER_ADS', '1') != '1' or host not in {main, 'www.' + main}
+            or size not in _AD_UNITS or request.headers.get('Sec-Fetch-Dest') != 'iframe'):
+        abort(404)
+    key, width, height = _AD_UNITS[size]
+    options = {'key': key, 'width': width, 'height': height, 'format': 'iframe', 'params': {}}
+    return Response(render_template('banner_frame.html', options=options, key=key), headers={
+        'Content-Security-Policy': 'sandbox allow-scripts allow-popups; frame-ancestors \'self\'; base-uri \'none\'; object-src \'none\'; form-action \'none\'',
+        'Referrer-Policy': 'no-referrer',
+        'X-Robots-Tag': 'noindex, nofollow',
+        'Cache-Control': 'no-store',
+    })
+
+
 @app.before_request
 def block_referrer_spam():
     # Referrer-spam bots forge their domain into the Referer header so it
