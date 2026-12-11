@@ -8,7 +8,8 @@ class LiteralFooterTests(unittest.TestCase):
         host = 'https://www.snyderscriptorium.com'
         allow = ('/', '/blog', '/blog/bookreviews', '/blog/journalism', '/store')
         no_ads = ('/about', '/find-us', '/services', '/store/cart', '/contact', '/admin/login', '/kwsnyderwriting', '/kwsnyderwriting/membership')
-        with patch.dict('os.environ', PUBLIC_BANNER_ADS='1'), app.test_client() as c:
+        with patch.dict('os.environ', PUBLIC_BANNER_ADS='0'), app.test_client() as c:
+            # An obsolete environment setting cannot suppress eligible literal banners.
             for width,size in [('1280', b"'width' : 728"), ('390', b"'width' : 320"), ('320', b"'width' : 320"), ('319', None), ('', None)]:
                 for route in allow:
                     r=c.get(route, base_url=host, headers={'Sec-CH-Viewport-Width': width})

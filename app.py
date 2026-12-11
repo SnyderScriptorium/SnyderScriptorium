@@ -237,8 +237,7 @@ _BANNER_WIDTH_HINT = 'Sec-CH-Viewport-Width'
 def _eligible_banner_page():
     host = request.host.split(':', 1)[0].lower()
     main = app.config['MAIN_DOMAIN'].removeprefix('www.')
-    return (os.environ.get('PUBLIC_BANNER_ADS', '1') == '1'
-            and host in {main, 'www.' + main}
+    return (host in {main, 'www.' + main}
             and request.endpoint in _BANNER_FOOTER_ENDPOINTS
             and not (require_admin() or require_member() or session.get('pending_signup_id')))
 
