@@ -165,6 +165,9 @@ def create_subscription():
     PayPal charges $3. The buyer approves on PayPal's site and returns to
     /kwsnyderwriting/membership/return.
     """
+    from library_availability import membership_signup_open
+    if not membership_signup_open():
+        return jsonify({"ok": False, "error": "New writing memberships are closed."}), 409
     member_id = session.get("member_id")
     if not session.get("member_logged_in") or not member_id:
         return jsonify({"ok": False, "error": "Please sign in to your K. W. Snyder Writing account first."}), 401

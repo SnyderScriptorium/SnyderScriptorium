@@ -18,6 +18,7 @@ from pending_signups import (
     try_activate_pending,
 )
 from analytics_common import is_spam_referrer
+from library_availability import membership_signup_open
 
 basedir = os.path.abspath(os.path.dirname(__file__))
 
@@ -188,7 +189,8 @@ def kw_site_url(path="/"):
 
 @app.context_processor
 def domain_urls():
-    return {"main_site_url": main_site_url, "kw_site_url": kw_site_url, "is_kw_domain": is_kw_domain}
+    return {"main_site_url": main_site_url, "kw_site_url": kw_site_url, "is_kw_domain": is_kw_domain,
+            "membership_signup_open": membership_signup_open()}
 
 
 _AD_PAGES = frozenset({
@@ -583,9 +585,11 @@ def kwsnyderwriting_membership():
                 pending_state = "cancelled"
         else:
             session.pop("pending_signup_id", None)
-    tab = request.args.get("tab", "signup")
-    if tab not in ("terms", "signup", "signin"):
-        tab = "signup"
+    default_tab = "signup" if membership_signup_open() else "signin"
+    tab = request.args.get("tab", default_tab)
+    allowed_tabs = ("terms", "signup", "signin") if membership_signup_open() else ("terms", "signin")
+    if tab not in allowed_tabs:
+        tab = default_tab
     return render_template("blog_templates/kwsnyderwriting_membership.html", member_status=member_status, active_tab=tab, has_access=has_access, paid_through_display=paid_through_display, pending_signup=pending_signup, pending_state=pending_state)
 
 
@@ -626,6 +630,8 @@ def member_login():
 
 @app.route("/kwsnyderwriting/signup", methods=["GET", "POST"])
 def member_signup():
+    if not membership_signup_open():
+        return redirect(url_for("kwsnyderwriting_membership", tab="signin"), code=303)
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
@@ -649,6 +655,8 @@ def _start_pending_paypal(pending_id, error_template, error_tab):
     exists at this point, and none is created here: the account is only
     made once PayPal confirms the $1 payment on the return.
     """
+    if not membership_signup_open():
+        return redirect(url_for("kwsnyderwriting_membership", tab="signin"), code=303)
     from paypal_member_routes import _verified_intro_plan_id
     from paypal_subscriptions import paypal_request
 
@@ -707,6 +715,8 @@ def member_signup_resume():
     """Retry PayPal checkout for a pending signup (after cancelling at
     PayPal, or when the first checkout attempt failed). No account
     exists yet; this only restarts checkout."""
+    if not membership_signup_open():
+        return redirect(url_for("kwsnyderwriting_membership", tab="signin"), code=303)
     pending = get_pending(session.get("pending_signup_id"))
     if not pending:
         return redirect(url_for("kwsnyderwriting_membership", tab="signup"))
@@ -726,6 +736,8 @@ def member_signup_subscribe():
     button. If PayPal cannot start, no account exists and the visitor
     can try again.
     """
+    if not membership_signup_open():
+        return redirect(url_for("kwsnyderwriting_membership", tab="signin"), code=303)
     email = request.form.get("email", "").strip().lower()
     password = request.form.get("password", "")
     if not email or len(password) < 8:

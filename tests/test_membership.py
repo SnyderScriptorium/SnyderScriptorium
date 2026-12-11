@@ -18,6 +18,7 @@ TMP = tempfile.mkdtemp(prefix="snyder_member_tests_")
 DB_PATH = os.path.join(TMP, "scriptorium.db")
 os.environ.pop("DATABASE_URL", None)
 os.environ.pop("RENDER", None)
+os.environ.setdefault("WRITING_MEMBERSHIP_SIGNUPS", "open")
 os.environ["PAYPAL_PLAN_INTRO_1"] = "P-TESTPLAN1"
 os.environ.pop("PAYPAL_CLIENT_ID", None)
 os.environ.pop("PAYPAL_CLIENT_SECRET", None)
