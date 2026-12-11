@@ -11,10 +11,15 @@
   </div>
 
   <div class="membership-card">
+    {% if writing_library_published %}
     <h2>Welcome to the private library.</h2>
     <p>K. W. Snyder Writing is the subscription-only branch of The Snyder Scriptorium. Members receive access to private writing posts, short stories, poems, vignettes, novels, and published chapters.</p>
 
     {% if not membership_signup_open %}<p>New memberships are closed. Existing members can still sign in.</p>{% endif %}
+    {% else %}
+    <h2>The private writing library is closed.</h2>
+    <p>If you had a membership, you can sign in to check your billing status or <a href="{{ url_for('contact') }}">contact us</a> about billing.</p>
+    {% endif %}
 
     {% if session.get('member_logged_in') %}
       <p class="private-label">You are signed in. Your current membership status is shown below.</p>
@@ -23,8 +28,10 @@
 
       {% if has_access %}
         <div class="member-auth-actions" style="justify-content:center;margin-top:14px;display:flex;flex-direction:column;align-items:center;gap:10px;">
-          <a class="member-auth-button" href="{{ url_for('kwsnyderwriting_entry') }}">Enter the Private Library</a>
-          {% if member_status == 'cancelled' and paid_through_display %}
+          {% if writing_library_published %}<a class="member-auth-button" href="{{ url_for('kwsnyderwriting_entry') }}">Enter the Private Library</a>{% endif %}
+          {% if not writing_library_published %}
+          <p style="margin-top:6px;">For questions about past payments or a refund, <a href="{{ url_for('contact') }}">contact us</a>.</p>
+          {% elif member_status == 'cancelled' and paid_through_display %}
           <p style="margin-top:6px;">Your subscription is cancelled, so it will not renew — but your access continues through {{ paid_through_display }}.</p>
           {% elif member_status == 'past_due' and paid_through_display %}
           <p style="margin-top:6px;">There was a problem with your latest payment — your access continues through {{ paid_through_display }}.</p>
@@ -34,7 +41,7 @@
           <a class="member-auth-link" href="{{ url_for('member_logout') }}">Sign Out</a>
         </div>
       {% elif member_status == 'pending_payment' %}
-        <p style="margin-top:12px;">Your subscription is approved — we are confirming your $1 payment with PayPal. Access opens as soon as it is verified. <a href="{{ url_for('kwsnyderwriting_membership') }}">Check again</a>.</p>
+        {% if writing_library_published %}<p style="margin-top:12px;">Your subscription is approved — we are confirming your $1 payment with PayPal. Access opens as soon as it is verified. <a href="{{ url_for('kwsnyderwriting_membership') }}">Check again</a>.</p>{% else %}<p>PayPal is still confirming your payment. If you have a billing question, use the contact link above.</p>{% endif %}
       {% elif membership_signup_open %}
         <div id="subscribe-box" style="margin-top:18px;padding:18px;border:1px solid var(--line,#C9B78F);border-radius:8px;background:rgba(255,253,248,.72);">
           <h3 style="margin-top:0;">Subscribe — $1/month</h3>

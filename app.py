@@ -18,7 +18,7 @@ from pending_signups import (
     try_activate_pending,
 )
 from analytics_common import is_spam_referrer
-from library_availability import membership_signup_open
+from library_availability import WRITING_CATEGORIES, membership_signup_open, writing_library_published
 
 basedir = os.path.abspath(os.path.dirname(__file__))
 
@@ -152,6 +152,39 @@ def admin_required(view):
     return wrapped
 
 
+_WRITING_READER_ENDPOINTS = frozenset({
+    'kwsnyderwriting_entry', 'view_member_post', 'kwsnyderwriting_section',
+    'view_novel', 'view_chapter', 'submit_reader_feedback',
+})
+
+
+@app.before_request
+def enforce_writing_publication():
+    if request.endpoint in _WRITING_READER_ENDPOINTS and not writing_library_published():
+        return enforce_retired_post()
+
+
+def enforce_retired_post():
+    return Response(render_template('blog_templates/library_retired.html'), 410, headers={
+        'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex',
+    })
+
+
+@app.after_request
+def noindex_writing_billing_support(response):
+    if request.endpoint in {'kwsnyderwriting_membership', 'member_login', 'membership_terms'} and not writing_library_published():
+        response.headers['X-Robots-Tag'] = 'noindex'
+        response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+def public_post_scope():
+    if writing_library_published():
+        return '', ()
+    placeholders = ','.join('?' for _ in WRITING_CATEGORIES)
+    return ' AND (category IS NULL OR category NOT IN (' + placeholders + '))', WRITING_CATEGORIES
+
+
 def member_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
@@ -190,7 +223,8 @@ def kw_site_url(path="/"):
 @app.context_processor
 def domain_urls():
     return {"main_site_url": main_site_url, "kw_site_url": kw_site_url, "is_kw_domain": is_kw_domain,
-            "membership_signup_open": membership_signup_open()}
+            "membership_signup_open": membership_signup_open(),
+            "writing_library_published": writing_library_published()}
 
 
 _AD_PAGES = frozenset({
@@ -343,6 +377,8 @@ def site_search():
     if words:
         # --- site pages: match any word in the title or keywords ---
         for p in _SITE_PAGES:
+            if p["url"] == "/kwsnyderwriting" and not writing_library_published():
+                continue
             hay = (p["title"] + " " + p["keywords"]).lower()
             hits = sum(1 for w in words if w.lower() in hay)
             if hits:
@@ -364,12 +400,13 @@ def site_search():
             score.append("(CASE WHEN content {o} ? OR category {o} ? THEN 1 ELSE 0 END)".format(o=op))
             sparams.extend([pat, pat])
         post_rows = []
+        publication_sql, publication_params = public_post_scope()
         try:
             post_rows = conn.execute(
                 "SELECT id, title, category, date_published, (" + "+".join(score) + ") AS relevance "
-                "FROM published_posts WHERE access_level = 'public' AND (" + " OR ".join(ors) + ") "
+                "FROM published_posts WHERE access_level = 'public'" + publication_sql + " AND (" + " OR ".join(ors) + ") "
                 "ORDER BY relevance DESC, date_published DESC LIMIT 20",
-                sparams + params,
+                sparams + list(publication_params) + params,
             ).fetchall()
         except Exception:
             post_rows = []
@@ -413,7 +450,8 @@ def the_blog():
 
 def public_category(category, template):
     conn = get_db()
-    posts = conn.execute("SELECT * FROM published_posts WHERE category = ? AND access_level = 'public' ORDER BY id DESC", (category,)).fetchall()
+    publication_sql, publication_params = public_post_scope()
+    posts = conn.execute("SELECT * FROM published_posts WHERE category = ? AND access_level = 'public'" + publication_sql + " ORDER BY id DESC", (category, *publication_params)).fetchall()
     conn.close()
     try:
         page = int(request.args.get("page", 1))
@@ -456,6 +494,8 @@ def view_post(post_id):
     conn.close()
     if not post or post["access_level"] != "public":
         abort(404)
+    if post["category"] in WRITING_CATEGORIES and not writing_library_published():
+        return enforce_retired_post()
     return render_template("post.html", post=post, back_url=url_for("the_blog"))
 
 
@@ -468,8 +508,9 @@ def sitemap_blog():
         return (str(s).replace("&", "&amp;").replace("<", "&lt;")
                 .replace(">", "&gt;").replace('"', "&quot;"))
     conn = get_db()
+    publication_sql, publication_params = public_post_scope()
     rows = conn.execute(
-        "SELECT id FROM published_posts WHERE access_level = 'public' ORDER BY id"
+        "SELECT id FROM published_posts WHERE access_level = 'public'" + publication_sql + " ORDER BY id", publication_params
     ).fetchall()
     conn.close()
     urls = [url_for("the_blog", _external=True),
@@ -504,10 +545,10 @@ def sitemap_pages():
     urls = [url_for("find_us", _external=True),
             url_for("services", _external=True),
             url_for("merch_shop", _external=True),
-            url_for("kwsnyderwriting_membership", _external=True),
-            url_for("membership_terms", _external=True),
             url_for("scriptsmith_privacy", _external=True),
             url_for("scriptsmith_terms", _external=True)]
+    if writing_library_published():
+        urls.extend((url_for("kwsnyderwriting_membership", _external=True), url_for("membership_terms", _external=True)))
     seen = set()
     unique = [u for u in urls if not (u in seen or seen.add(u))]
     lines = ['<?xml version="1.0" encoding="UTF-8"?>',
