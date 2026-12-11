@@ -854,15 +854,15 @@ def _turnstile_ok(message_type):
 
 def _forward_message_email(name, email, subject, message, message_type):
     """Forward an accepted message to the site owner via the same Resend
-    setup the store already uses. Her address stays in NOTIFY_EMAIL_TO on
+    setup the store already uses. Her address stays in SERVICES_NOTIFY_EMAIL_TO on
     the server and never appears on the site. Never raises."""
     try:
         import json as _json
         import urllib.request as _urlreq
         resend_key = (os.environ.get("RESEND_API_KEY") or "").strip()
-        notify_to = (os.environ.get("NOTIFY_EMAIL_TO") or "").strip()
+        notify_to = (os.environ.get("SERVICES_NOTIFY_EMAIL_TO") or "").strip()
         if not resend_key or not notify_to:
-            print("[inbox] email forward skipped: RESEND_API_KEY or NOTIFY_EMAIL_TO not set", flush=True)
+            print("[inbox] email forward skipped: RESEND_API_KEY or SERVICES_NOTIFY_EMAIL_TO not set", flush=True)
             return False
 
         def _clean(s):
