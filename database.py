@@ -310,12 +310,11 @@ def _repair_sequences(conn):
         pass
 
 
-def init_db():
+def init_db(*, allow_maintenance=False):
     """Ensure the schema exists. Called once per gunicorn worker at boot.
 
-    This must stay FAST: schema DDL only -- no backfills, no full-table
-    scans. Historical data migration belongs in scripts/backfill_page_views.py,
-    which is run on demand, never at worker startup.
+    Ordinary startup runs schema setup only. Historical migration, default
+    content seeding and sequence repair require an explicit maintenance run.
     """
     import time
 
@@ -421,20 +420,21 @@ def init_db():
             add_columns("page_views", [("page_type", "TEXT NOT NULL DEFAULT 'page'"), ("content_id", "INTEGER"), ("category", "TEXT"), ("viewed_at", "TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP"), ("visitor_key", "TEXT"), ("referrer", "TEXT"), ("traffic_source", "TEXT"), ("classified", "INTEGER NOT NULL DEFAULT 0"), ("member_id", "INTEGER"), ("access_result", "TEXT"), ("user_agent", "TEXT NOT NULL DEFAULT ''"), ("is_bot", "INTEGER NOT NULL DEFAULT 0")])
             add_columns("site_content", [("updated_at", "TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP")])
 
-        conn.execute(
-            "INSERT INTO site_content(key,value,updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING",
-            ("about_content", "The Snyder Scriptorium is a growing home for books, writing, curiosity, and the stories that bring people together.", "01/01/1970 12:00 AM"),
-        )
-        # First-boot stamp for member-level read tracking. The member-reads
-        # report shows this date so nobody mistakes pre-repair traffic for
-        # confirmed per-member reads (the old tracker recorded no member id).
-        # ON CONFLICT DO NOTHING keeps the original deploy date forever.
-        conn.execute(
-            "INSERT INTO site_content(key,value,updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING",
-            ("member_read_tracking_since", datetime.now(timezone.utc).strftime("%Y-%m-%d"), datetime.now(timezone.utc).isoformat()),
-        )
-        _log_phase("normalizing legacy data")
-        _normalize_legacy_data(conn)
+        if allow_maintenance:
+            conn.execute(
+                "INSERT INTO site_content(key,value,updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING",
+                ("about_content", "The Snyder Scriptorium is a growing home for books, writing, curiosity, and the stories that bring people together.", "01/01/1970 12:00 AM"),
+            )
+            # First-boot stamp for member-level read tracking. The member-reads
+            # report shows this date so nobody mistakes pre-repair traffic for
+            # confirmed per-member reads (the old tracker recorded no member id).
+            # ON CONFLICT DO NOTHING keeps the original deploy date forever.
+            conn.execute(
+                "INSERT INTO site_content(key,value,updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING",
+                ("member_read_tracking_since", datetime.now(timezone.utc).strftime("%Y-%m-%d"), datetime.now(timezone.utc).isoformat()),
+            )
+            _log_phase("normalizing legacy data")
+            _normalize_legacy_data(conn)
         _log_phase("installing access triggers")
         _install_access_triggers(conn)
         # NOTE: no backfill here. Historical page_view classification runs via
@@ -456,15 +456,10 @@ def init_db():
                 pass
             _log_phase("SCHEMA COMMIT FAILED — boot cannot proceed")
             raise
-        _log_phase("repairing sequences")
-        _repair_sequences(conn)
-        try:
+        if allow_maintenance:
+            _log_phase("repairing sequences")
+            _repair_sequences(conn)
             conn.commit()
-        except Exception:
-            try:
-                conn.rollback()
-            except Exception:
-                pass
     finally:
         conn.close()
     _log_phase(f"schema check complete in {time.monotonic() - start:.2f}s")
