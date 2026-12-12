@@ -431,11 +431,18 @@ def c02_late_added_columns_exist(client):
 
 
 def c03_init_db_twice_no_duplicates(client):
-    """init_db() twice on the same DB: no exception, seed rows not duplicated."""
+    """Ordinary startup is seed-free; explicit maintenance seeds only once."""
     with _fresh_sqlite_db():
         from database import init_db
         init_db()
-        init_db()
+        c = conn()
+        try:
+            row = c.execute("SELECT COUNT(*) AS n FROM site_content").fetchone()
+            check("c03 ordinary startup does not seed content", dict(row)["n"] == 0, str(dict(row)))
+        finally:
+            c.close()
+        init_db(allow_maintenance=True)
+        init_db(allow_maintenance=True)
         c = conn()
         try:
             for key in ("about_content", "member_read_tracking_since"):
