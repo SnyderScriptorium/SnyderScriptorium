@@ -107,7 +107,7 @@ def run_bot_reclassify(app):
     """One set-based pass over historical page_views, once per process:
     flag referrer-spam rows and abusive visitor keys (100+ page loads in a
     single day is a scraper, not a reader) as is_bot = 1 so every report
-    and counter counts humans only. Idempotent; safe to call at every boot.
+    and counter counts humans only. Idempotent; run only as explicit maintenance.
     Never raises: analytics must not take down a deploy."""
     if getattr(app, "_bot_reclassify_done", False):
         return
@@ -141,9 +141,6 @@ def run_bot_reclassify(app):
 
 
 def register(app):
-    # Runs before the idempotency guard: the flagging is wanted on every
-    # boot attempt, the handlers only once.
-    run_bot_reclassify(app)
     # Idempotent: wsgi import-time boot and gunicorn post_worker_init run
     # the same registration sequence on the same app object. Re-registering
     # would stack duplicate before/after_request handlers and double-count

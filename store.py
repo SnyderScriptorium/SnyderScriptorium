@@ -112,7 +112,7 @@ def slugify(value):
     return value or "book"
 
 
-def ensure_store_tables():
+def ensure_store_tables(*, allow_maintenance=False):
     global _store_request_schema_ready
     conn = get_db()
     try:
@@ -191,13 +191,14 @@ def ensure_store_tables():
         for statement in migrations:
             conn.execute(statement)
 
-        _migrate_local_store_images(conn)
+        if allow_maintenance:
+            _migrate_local_store_images(conn)
 
-        for seed_category in ("Books", "Antique", "Vintage", "Used", "New"):
-            conn.execute(
-                "INSERT INTO store_categories(name, date_created) VALUES (?, ?) ON CONFLICT(name) DO NOTHING",
-                (seed_category, now_string()),
-            )
+            for seed_category in ("Books", "Antique", "Vintage", "Used", "New"):
+                conn.execute(
+                    "INSERT INTO store_categories(name, date_created) VALUES (?, ?) ON CONFLICT(name) DO NOTHING",
+                    (seed_category, now_string()),
+                )
         conn.commit()
         _store_request_schema_ready = True
     finally:

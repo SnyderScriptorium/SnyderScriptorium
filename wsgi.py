@@ -22,6 +22,8 @@ def boot_app(flask_app):
     """
     from database import init_db
 
+    # Normal starts only check schema and register routes. Data maintenance
+    # and provider setup are separate operator actions.
     init_db()
 
     from store import store_bp, ensure_store_tables
@@ -54,15 +56,8 @@ def boot_app(flask_app):
         register_draft_guard(flask_app)
         flask_app._draft_guard_registered = True
 
-    from paypal_plan_bootstrap import ensure_paypal_plan
-    if not getattr(flask_app, "_paypal_plan_ensured", False):
-        ensure_paypal_plan(flask_app)
-        flask_app._paypal_plan_ensured = True
-
     from paypal_member_routes import register_paypal_member
-    if not getattr(flask_app, "_paypal_member_registered", False):
-        register_paypal_member(flask_app)
-        flask_app._paypal_member_registered = True
+    register_paypal_member(flask_app)
 
     from member_auth_guard import register_member_auth_guard
     register_member_auth_guard(flask_app)
