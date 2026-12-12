@@ -105,6 +105,9 @@ def _verified_intro_plan_id():
     missing $1 plan can never silently fall back to charging $3.
     """
     candidates = []
+    runtime_plan = str(current_app.config.get("STORED_PAYPAL_INTRO_PLAN_ID") or "").strip()
+    if runtime_plan:
+        candidates.append(runtime_plan)
     env_plan = os.environ.get("PAYPAL_PLAN_INTRO_1", "").strip()
     if env_plan:
         candidates.append(env_plan)
@@ -679,21 +682,18 @@ def register_paypal_member(app):
     client_id = os.environ.get("PAYPAL_CLIENT_ID", "").strip()
     app.config["PAYPAL_CLIENT_ID"] = client_id
 
-    # Preserve the plan ID selected by the bootstrap if it already established
-    # a valid/replacement plan in app.config. Only fall back to environment
-    # variables when no runtime plan has been selected yet.
-    plan_id = configured_plan_id(app)
+    # Load the previously selected plan without writing it back or contacting
+    # PayPal. Membership requests still validate the ID before using it.
+    conn = get_db()
+    try:
+        stored = conn.execute(
+            "SELECT value FROM site_content WHERE key = ?", ("paypal_intro_plan_id",)
+        ).fetchone()
+    finally:
+        conn.close()
+    stored_plan = str(stored["value"] or "").strip() if stored else ""
+    if stored_plan:
+        app.config["STORED_PAYPAL_INTRO_PLAN_ID"] = stored_plan
+    plan_id = stored_plan or configured_plan_id(app)
     if plan_id:
         app.config["PAYPAL_PLAN_ID"] = plan_id
-
-    if client_id and os.environ.get("PAYPAL_CLIENT_SECRET", "").strip():
-        if not plan_id:
-            logger.error("PayPal membership plan is not configured on the server.")
-        else:
-            try:
-                plan = paypal_request("GET", f"/v1/billing/plans/{plan_id}")
-                logger.info("PayPal membership plan verified: status=%s product_id=%s plan_id=%s", plan.get("status"), plan.get("product_id"), plan_id)
-            except Exception as exc:
-                logger.warning("PayPal membership plan verification deferred for %s: %s", plan_id, exc)
-    else:
-        logger.warning("PayPal credentials are incomplete: PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are required.")
