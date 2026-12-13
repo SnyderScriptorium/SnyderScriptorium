@@ -1,6 +1,6 @@
 {% extends "base.html" %}
-{% block title %}{% if post['id'] == 57 %}What Is the Most Expensive Book Ever Sold? ($38.1 Million Record){% else %}{{ post['title'] }}{% endif %} — Snyder Scriptorium{% endblock %}
-{% block meta_description %}{% if post['id'] == 57 %}The Codex Sassoon sold for $38.1 million at Sotheby's in May 2023 — the most expensive book ever sold. See the previous record holders and the priciest printed book.{% else %}{{ post['content']|striptags|truncate(160)|trim }}{% endif %}{% endblock %}
+{% block title %}{% if post['id'] == 57 %}The Most Expensive Book Ever Sold: $38.1 Million (Updated 2026){% elif post['id'] == 12 %}10 Lesser-Known Female Pirates Who Really Ruled the Seas{% else %}{{ post['title'] }}{% endif %} — Snyder Scriptorium{% endblock %}
+{% block meta_description %}{% if post['id'] == 57 %}The Codex Sassoon, a 1,000-year-old Hebrew Bible, sold for $38.1 million in 2023, the most ever paid for a book. The records it beat, and the one document that cost even more.{% elif post['id'] == 12 %}Jeanne de Clisson hunted French ships for revenge. Sayyida al-Hurra ruled the Mediterranean. 10 pirate queens the history books skip, with the dates and deeds to prove it.{% else %}{{ post['content']|striptags|truncate(160)|trim }}{% endif %}{% endblock %}
 {% block head %}
 {% set dp = post['date_published']|string %}
 {% set iso_date = dp[6:10] ~ '-' ~ dp[0:2] ~ '-' ~ dp[3:5] if dp|length >= 10 and dp[2] == '/' and dp[5] == '/' else dp[0:10] %}
