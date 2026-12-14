@@ -195,7 +195,7 @@ def member_required(view):
 
 
 def category_label(category):
-    return {"journalism": "Journalism", "curations": "Book Curations", "reviews": "Book Reviews", "curiosity": "Curiosity Cabinet", "kwsnyderwriting": "K. W. Snyder Writing", "kw_short_stories": "Short Stories", "kw_poems": "Poems", "kw_vignettes": "Vignettes"}.get(category, "Site Page")
+    return {"journalism": "Journalism", "curations": "Book Curations", "reviews": "Book Reviews", "curiosity": "Curiosity Cabinet", "astrology": "Astrology", "kwsnyderwriting": "K. W. Snyder Writing", "kw_short_stories": "Short Stories", "kw_poems": "Poems", "kw_vignettes": "Vignettes"}.get(category, "Site Page")
 
 
 def is_kw_domain():
@@ -229,7 +229,7 @@ def domain_urls():
 
 _BANNER_FOOTER_ENDPOINTS = frozenset({
     'the_hearth', 'the_blog', 'journalism', 'book_curations', 'bookreviews',
-    'curiosity_cabinet', 'view_post', 'store.store_home', 'store.store_shelf',
+    'curiosity_cabinet', 'astrology', 'view_post', 'store.store_home', 'store.store_shelf',
 })
 _BANNER_WIDTH_HINT = 'Sec-CH-Viewport-Width'
 
@@ -351,6 +351,7 @@ _SITE_PAGES = [
     {"url": "/blog/bookreviews", "title": "Book Reviews", "keywords": "book reviews review"},
     {"url": "/blog/bookcurations", "title": "Book Curations", "keywords": "curations lists recommendations"},
     {"url": "/blog/curiosity_cabinet", "title": "Curiosity Cabinet", "keywords": "curiosity cabinet oddities"},
+    {"url": "/blog/astrology", "title": "Astrology", "keywords": "astrology horoscope horoscopes zodiac transits natal chart stars"},
     {"url": "/store", "title": "The Book Store", "keywords": "store shop books buy antique vintage used new bookstore"},
     {"url": "/store/cart", "title": "Cart", "keywords": "cart checkout basket"},
     {"url": "/find-us", "title": "Find Us", "keywords": "find us location events vendor market where"},
@@ -482,6 +483,11 @@ def curiosity_cabinet():
     return public_category("curiosity", "blog_templates/curiosity_cabinet.html")
 
 
+@app.route("/blog/astrology")
+def astrology():
+    return public_category("astrology", "blog_templates/astrology.html")
+
+
 @app.route("/blog/post/<int:post_id>")
 def view_post(post_id):
     conn = get_db()
@@ -512,7 +518,8 @@ def sitemap_blog():
             url_for("journalism", _external=True),
             url_for("book_curations", _external=True),
             url_for("bookreviews", _external=True),
-            url_for("curiosity_cabinet", _external=True)]
+            url_for("curiosity_cabinet", _external=True),
+            url_for("astrology", _external=True)]
     for row in rows:
         urls.append(url_for("view_post", post_id=row["id"], _external=True))
     seen = set()

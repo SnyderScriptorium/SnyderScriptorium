@@ -158,6 +158,8 @@ def classify_path(path, store_slug_to_id=None):
         return ("section", "reviews", None)
     if path == "/blog/curiosity_cabinet":
         return ("section", "curiosity", None)
+    if path == "/blog/astrology":
+        return ("section", "astrology", None)
     m = re.match(r"^/blog/post/(\d+)", path)
     if m:
         return ("post", "public_post", int(m.group(1)))

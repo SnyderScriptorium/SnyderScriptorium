@@ -16,6 +16,7 @@ PUBLIC_CATEGORIES = {
     'curations': 'Book Curations',
     'reviews': 'Book Reviews',
     'curiosity': 'Curiosity Cabinet',
+    'astrology': 'Astrology',
     'kwsnyderwriting': 'K. W. Snyder Writing',
 }
 
