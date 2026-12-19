@@ -24,12 +24,18 @@ class StoreShelfAdsTest(unittest.TestCase):
         self.conn.commit()
         self.conn.close()
 
-    def test_separate_shelf_documents_use_one_existing_footer_code(self):
+    def test_bookstore_pages_carry_top_and_footer_banners(self):
+        # Footer unit by width; the top banner is always the mobile unit, so
+        # every bookstore browsing page carries exactly two plain snippets.
+        cases = [('390', 'rectangle'), ('1200', 'leaderboard'), ('', 'rectangle')]
         with app.test_client() as client:
-            for width, variant in [('390', 'mobile'), ('1200', 'leaderboard'), ('', None)]:
-                headers = {'Sec-CH-Viewport-Width': width}
+            for width, footer_variant in cases:
+                headers = {'Sec-CH-Viewport-Width': width} if width else {}
                 store_home = client.get('/store', headers=headers, base_url=self.host)
-                exact_snippet = app.jinja_env.loader.get_source(app.jinja_env, f'ads/{variant}.html')[0].strip().encode() if variant else None
+                footer_snippet = app.jinja_env.loader.get_source(
+                    app.jinja_env, f'ads/{footer_variant}.html')[0].strip().encode()
+                top_snippet = app.jinja_env.loader.get_source(
+                    app.jinja_env, 'ads/mobile.html')[0].strip().encode()
                 for shelf in self.sections:
                     url = f'/store/shelf/{shelf.lower()}'
                     self.assertIn(f'href="{url}"'.encode(), store_home.data)
@@ -38,13 +44,32 @@ class StoreShelfAdsTest(unittest.TestCase):
                     self.assertIn(f'{shelf} Shelf Fixture'.encode(), page.data)
                     for other in set(self.sections) - {shelf}:
                         self.assertNotIn(f'{other} Shelf Fixture'.encode(), page.data)
-                    self.assertEqual(page.data.count(b'https://bauval.org/22/'), int(variant is not None))
-                    if exact_snippet:
-                        self.assertIn(exact_snippet, page.data)
+                    self.assertEqual(page.data.count(b'https://bauval.org/22/'), 2)
+                    self.assertIn(footer_snippet, page.data)
+                    self.assertIn(top_snippet, page.data)
                     self.assertIn('Sec-CH-Viewport-Width', page.headers['Vary'])
+                # Individual book page: top + bottom too.
+                book = client.get('/store/book/shelf-fixture-0', headers=headers,
+                                  base_url=self.host)
+                self.assertEqual(book.status_code, 200)
+                self.assertEqual(book.data.count(b'https://bauval.org/22/'), 2)
+                self.assertIn(b'aria-label="Top advertisement"', book.data)
+                self.assertIn(b'aria-label="Footer advertisement"', book.data)
             headers = {'Sec-CH-Viewport-Width': '390'}
-            for url in ('/store/cart', '/store/checkout/cancel', '/store/book/shelf-fixture-0', '/admin/store/preview', '/store/shelf/antique'):
-                self.assertNotIn(b'aria-label="Footer advertisement"', client.get(url, headers=headers, base_url=self.host).data)
+            # Transactional/admin pages stay ad-free.
+            for url in ('/store/cart', '/store/checkout/cancel', '/admin/store/preview',
+                        '/store/shelf/antique'):
+                self.assertNotIn(b'aria-label="Footer advertisement"',
+                                 client.get(url, headers=headers, base_url=self.host).data,
+                                 url)
+            # A signed-in member browsing the public store still sees the ads:
+            # it is a public page either way.
             with client.session_transaction(base_url=self.host) as session:
                 session['member_logged_in'] = True
-            self.assertNotIn(b'bauval.org', client.get('/store/shelf/new', headers=headers, base_url=self.host).data)
+            self.assertEqual(
+                client.get('/store/shelf/new', headers=headers,
+                           base_url=self.host).data.count(b'https://bauval.org/22/'), 2)
+
+
+if __name__ == '__main__':
+    unittest.main()

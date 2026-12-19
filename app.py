@@ -227,10 +227,18 @@ def domain_urls():
             "writing_library_published": writing_library_published()}
 
 
+# Every public-facing page gets a plain Adsterra banner at the bottom;
+# bookstore browsing pages get one on top as well. Excluded on purpose:
+# admin, member library/login/signup, cart/checkout/review/unsubscribe and
+# other transactional or account pages, APIs, and the kw writing domain.
 _BANNER_FOOTER_ENDPOINTS = frozenset({
     'the_hearth', 'the_blog', 'journalism', 'book_curations', 'bookreviews',
     'curiosity_cabinet', 'astrology', 'view_post', 'about', 'find_us', 'contact',
-    'services', 'merch_shop', 'site_search',
+    'services', 'merch_shop', 'site_search', 'kwsnyderwriting_membership',
+    'membership_terms', 'scriptsmith_beta',
+    'store.store_home', 'store.store_shelf', 'store.store_book',
+})
+_BANNER_BOOKSTORE_ENDPOINTS = frozenset({
     'store.store_home', 'store.store_shelf', 'store.store_book',
 })
 _BANNER_WIDTH_HINT = 'Sec-CH-Viewport-Width'
@@ -247,16 +255,25 @@ def _eligible_banner_page():
 @app.context_processor
 def literal_banner_footer():
     unit = None
+    top_unit = None
     if _eligible_banner_page():
         raw = request.headers.get(_BANNER_WIDTH_HINT, '').rsplit(',', 1)[-1].strip()
         width = int(raw) if raw.isascii() and raw.isdecimal() and len(raw) <= 5 else 0
+        is_bookstore = request.endpoint in _BANNER_BOOKSTORE_ENDPOINTS
         if width >= 792:
             unit = 'ads/leaderboard.html'
-        elif not width or width >= 320:
-            unit = 'rectangle' if request.endpoint == 'store.store_home' else 'ads/mobile.html'
-        elif width >= 300 and request.endpoint == 'store.store_home':
+        elif is_bookstore:
+            # Distinct unit from the top mobile banner, at any smaller width
+            # (including no width hint on a first visit).
             unit = 'rectangle'
-    top_unit = 'ads/mobile.html' if unit and request.endpoint == 'store.store_home' and (not width or width >= 320) else None
+        elif not width or width >= 320:
+            unit = 'ads/mobile.html'
+        else:
+            # Narrower than the 320px mobile unit: the 300px rectangle is
+            # the closest fit, so the page still carries a banner.
+            unit = 'rectangle'
+        if is_bookstore:
+            top_unit = 'ads/mobile.html'
     return {'literal_footer_banner': unit, 'literal_top_banner': top_unit}
 
 
