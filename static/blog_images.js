@@ -1,5 +1,7 @@
-/* Snyder Scriptorium — blog editor photo insert + drag-to-resize.
+/* Snyder Scriptorium — blog editor photo/video insert + drag-to-resize.
  * - insertBlogPhoto(): toolbar button → phone file picker → upload → insert at cursor.
+ * - insertBlogVideo(): same for MP4/WebM/MOV (max 50 MB), inserts a
+ *   <video controls playsinline preload="metadata"> at the cursor.
  * - Tap any image in #postEditor to get corner resize dots (touch + mouse).
  * - Width is stored as inline style so it survives save/publish via innerHTML.
  */
@@ -8,6 +10,8 @@
 
   var EDITOR_ID = 'postEditor';
   var UPLOAD_URL = '/api/blog/upload-image';
+  var VIDEO_UPLOAD_URL = '/api/blog/upload-video';
+  var MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 
   function $(id) { return document.getElementById(id); }
   function editor() { return $(EDITOR_ID); }
@@ -92,6 +96,99 @@
     }
     // Fallback: append at the end.
     ed.appendChild(img);
+  }
+
+  /* ---------- video insert ---------- */
+
+  var videoInput = null;
+  function getVideoInput() {
+    if (videoInput) return videoInput;
+    videoInput = document.createElement('input');
+    videoInput.type = 'file';
+    // MP4/WebM play everywhere; MOV mainly Safari. Server re-checks magic bytes.
+    videoInput.accept = 'video/mp4,video/webm,video/quicktime,.mp4,.m4v,.webm,.mov';
+    videoInput.style.display = 'none';
+    document.body.appendChild(videoInput);
+    videoInput.addEventListener('change', onVideoChosen);
+    return videoInput;
+  }
+
+  window.insertBlogVideo = function () {
+    getVideoInput().click();
+  };
+
+  function onVideoChosen() {
+    var files = videoInput.files;
+    if (!files || !files.length) return;
+    var file = files[0];
+    videoInput.value = '';
+    if (file.size > MAX_VIDEO_BYTES) {
+      status('That video is over 50 MB. Trim it or lower the recording quality and try again.', true);
+      return;
+    }
+    uploadVideoAndInsert(file);
+  }
+
+  function uploadVideoAndInsert(file) {
+    var ed = editor();
+    if (!ed) { status('Editor not found.', true); return; }
+    status('Uploading video… 0%');
+    var form = new FormData();
+    form.append('video', file, file.name || 'video.mp4');
+    // XHR (not fetch) so a big phone upload can show real progress.
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', VIDEO_UPLOAD_URL, true);
+    xhr.withCredentials = true;
+    xhr.upload.onprogress = function (e) {
+      if (e.lengthComputable) {
+        status('Uploading video… ' + Math.round((e.loaded / e.total) * 100) + '%');
+      }
+    };
+    xhr.onload = function () {
+      var data = {};
+      try { data = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
+      if (xhr.status >= 200 && xhr.status < 300 && data.url) {
+        insertVideoAtCursor(ed, data.url);
+        status('Video inserted — it will play right in the article.');
+      } else {
+        status('Video upload failed: ' + (data.error || ('server said ' + xhr.status)), true);
+      }
+    };
+    xhr.onerror = function () {
+      status('Video upload failed: connection problem. Check your signal and try again.', true);
+    };
+    xhr.send(form);
+  }
+
+  function insertVideoAtCursor(ed, url) {
+    ed.focus();
+    if (typeof window.restoreSel === 'function') { try { window.restoreSel(); } catch (e) {} }
+    var video = document.createElement('video');
+    video.src = url;
+    video.controls = true;
+    video.setAttribute('playsinline', '');
+    video.setAttribute('preload', 'metadata');
+    video.style.cssText = 'max-width:100%;height:auto;display:block;margin:8px auto;';
+    video.textContent = 'Your browser does not support embedded video.';
+    insertNodeAtCursor(ed, video);
+  }
+
+  function insertNodeAtCursor(ed, node) {
+    var sel = window.getSelection();
+    if (sel && sel.rangeCount) {
+      var range = sel.getRangeAt(0);
+      if (ed.contains(range.commonAncestorContainer)) {
+        range.deleteContents();
+        range.insertNode(node);
+        range.setStartAfter(node);
+        range.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        if (typeof window.saveSel === 'function') { try { window.saveSel(); } catch (e) {} }
+        return;
+      }
+    }
+    ed.appendChild(node);
   }
 
   /* ---------- drag-to-resize ---------- */

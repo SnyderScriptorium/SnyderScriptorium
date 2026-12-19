@@ -43,6 +43,10 @@ def canonical_section(value):
 STORE_IMAGE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "store_images")
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
+# Blog-editor videos live in Postgres too, so keep the cap modest: 50 MB is
+# roughly 1-3 minutes of phone video and bounds DB growth per upload.
+ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".m4v", ".mov", ".webm"}
+MAX_VIDEO_BYTES = 50 * 1024 * 1024
 
 
 def now_string():
@@ -124,6 +128,7 @@ def ensure_store_tables(*, allow_maintenance=False):
                 "CREATE TABLE IF NOT EXISTS store_order_items (id BIGSERIAL PRIMARY KEY, order_id BIGINT NOT NULL REFERENCES store_orders(id) ON DELETE CASCADE, product_id BIGINT NOT NULL REFERENCES store_products(id), quantity INTEGER NOT NULL DEFAULT 1, unit_price_cents INTEGER NOT NULL DEFAULT 0)",
                 "CREATE TABLE IF NOT EXISTS store_product_images (id BIGSERIAL PRIMARY KEY, product_id BIGINT NOT NULL REFERENCES store_products(id) ON DELETE CASCADE, image_url TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, date_created TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS store_images (id BIGSERIAL PRIMARY KEY, data BYTEA NOT NULL, mime TEXT NOT NULL DEFAULT 'image/jpeg', date_created TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS blog_videos (id BIGSERIAL PRIMARY KEY, data BYTEA NOT NULL, mime TEXT NOT NULL DEFAULT 'video/mp4', date_created TEXT NOT NULL)",
             ]
         else:
             statements = [
@@ -133,6 +138,7 @@ def ensure_store_tables(*, allow_maintenance=False):
                 "CREATE TABLE IF NOT EXISTS store_order_items (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL REFERENCES store_orders(id) ON DELETE CASCADE, product_id INTEGER NOT NULL REFERENCES store_products(id), quantity INTEGER NOT NULL DEFAULT 1, unit_price_cents INTEGER NOT NULL DEFAULT 0)",
                 "CREATE TABLE IF NOT EXISTS store_product_images (id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL REFERENCES store_products(id) ON DELETE CASCADE, image_url TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, date_created TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS store_images (id INTEGER PRIMARY KEY AUTOINCREMENT, data BLOB NOT NULL, mime TEXT NOT NULL DEFAULT 'image/jpeg', date_created TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS blog_videos (id INTEGER PRIMARY KEY AUTOINCREMENT, data BLOB NOT NULL, mime TEXT NOT NULL DEFAULT 'video/mp4', date_created TEXT NOT NULL)",
             ]
         for statement in statements:
             conn.execute(statement)
@@ -445,6 +451,148 @@ def serve_store_image(image_id):
         data = data.tobytes()
     response = make_response(bytes(data))
     response.headers["Content-Type"] = row["mime"] or "image/jpeg"
+    response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return response
+
+
+# --- Blog editor videos ---------------------------------------------------
+# Uploaded from the Publication Studio editor; bytes in the DB (survive
+# redeploys), served at /blog/video/<id> with HTTP Range support so phones
+# can stream/seek instead of downloading the whole file first.
+
+def ensure_blog_videos_table(conn):
+    """Migration-safe create; also called lazily so uploads work even if
+    ensure_store_tables has not run yet in this process."""
+    if using_postgres():
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS blog_videos (id BIGSERIAL PRIMARY KEY, "
+            "data BYTEA NOT NULL, mime TEXT NOT NULL DEFAULT 'video/mp4', "
+            "date_created TEXT NOT NULL)")
+    else:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS blog_videos (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "data BLOB NOT NULL, mime TEXT NOT NULL DEFAULT 'video/mp4', "
+            "date_created TEXT NOT NULL)")
+
+
+def video_mime_for(data):
+    """Detect a real web-playable video type from magic bytes, else None.
+
+    MP4/MOV are ISO-BMFF: a 'ftyp' box at offset 4. The major brand tells
+    QuickTime ('qt  ') from MP4 brands. WebM is EBML (1A 45 DF A3).
+    Note: MOV/QuickTime only plays in some browsers (Safari yes, Chrome
+    generally no) -- MP4/WebM are the reliable choices.
+    """
+    if len(data) >= 12 and data[4:8] == b"ftyp":
+        brand = data[8:12]
+        if brand == b"qt  ":
+            return "video/quicktime"
+        return "video/mp4"
+    if data.startswith(b"\x1a\x45\xdf\xa3"):
+        return "video/webm"
+    return None
+
+
+def _validate_video_upload(storage):
+    """Validate an uploaded video. Returns (data, mime). Raises ValueError."""
+    filename = (storage.filename or "").strip()
+    ext = os.path.splitext(filename)[1].lower()
+    if ext not in ALLOWED_VIDEO_EXTENSIONS:
+        raise ValueError("Video must be an MP4, WebM, or MOV file. MP4 plays everywhere.")
+    data = storage.read(MAX_VIDEO_BYTES + 1)
+    if not data:
+        raise ValueError("The uploaded video was empty.")
+    if len(data) > MAX_VIDEO_BYTES:
+        raise ValueError("Video must be smaller than 50 MB. Trim it or lower the recording quality and try again.")
+    mime = video_mime_for(data)
+    if not mime:
+        raise ValueError("That file does not look like a real MP4, WebM, or MOV video.")
+    # Extension family must match the actual container.
+    if ext == ".webm" and mime != "video/webm":
+        raise ValueError("That file is not really a WebM video.")
+    if ext in (".mp4", ".m4v", ".mov") and mime == "video/webm":
+        raise ValueError("That file is really a WebM video; rename it .webm and try again.")
+    return data, mime
+
+
+def store_video_data(conn, data, mime):
+    """Persist video bytes in the database. Returns the /blog/video/<id> URL."""
+    ensure_blog_videos_table(conn)
+    video_id = insert_and_get_id(
+        conn,
+        "INSERT INTO blog_videos(data, mime, date_created) VALUES (?, ?, ?)",
+        (bytes(data), mime, now_string()),
+    )
+    if video_id is None:
+        raise ValueError("Could not save the video.")
+    return "/blog/video/%d" % video_id
+
+
+def _parse_byte_range(range_header, total):
+    """Parse a single HTTP Range. Returns (start, end) inclusive, or None
+    if absent/unparseable (serve full body), or 'unsatisfiable'."""
+    if not range_header or not range_header.startswith("bytes="):
+        return None
+    spec = range_header[len("bytes="):].split(",", 1)[0].strip()
+    if "-" not in spec:
+        return None
+    start_s, _, end_s = spec.partition("-")
+    start_s, end_s = start_s.strip(), end_s.strip()
+    try:
+        if start_s == "":
+            # Suffix range: last N bytes.
+            count = int(end_s)
+            if count <= 0:
+                return "unsatisfiable"
+            return (max(0, total - count), total - 1)
+        start = int(start_s)
+        end = int(end_s) if end_s else total - 1
+    except ValueError:
+        return None
+    if start >= total or start < 0:
+        return "unsatisfiable"
+    end = min(end, total - 1)
+    if end < start:
+        return "unsatisfiable"
+    return (start, end)
+
+
+@store_bp.route("/blog/video/<int:video_id>")
+def serve_blog_video(video_id):
+    """Serve a database-backed blog video with Range support for seeking."""
+    conn = get_db()
+    try:
+        ensure_blog_videos_table(conn)
+        conn.commit()
+        row = conn.execute(
+            "SELECT data, mime FROM blog_videos WHERE id = ?", (video_id,)
+        ).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        abort(404)
+    data = row["data"]
+    if isinstance(data, memoryview):
+        data = data.tobytes()
+    data = bytes(data)
+    total = len(data)
+    mime = row["mime"] or "video/mp4"
+    byte_range = _parse_byte_range(request.headers.get("Range"), total)
+    if byte_range == "unsatisfiable":
+        response = make_response(b"", 416)
+        response.headers["Content-Range"] = "bytes */%d" % total
+        response.headers["Accept-Ranges"] = "bytes"
+        return response
+    if byte_range is None:
+        response = make_response(data)
+        response.headers["Content-Length"] = str(total)
+    else:
+        start, end = byte_range
+        response = make_response(data[start:end + 1], 206)
+        response.headers["Content-Range"] = "bytes %d-%d/%d" % (start, end, total)
+        response.headers["Content-Length"] = str(end - start + 1)
+    response.headers["Content-Type"] = mime
+    response.headers["Accept-Ranges"] = "bytes"
     response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return response
 

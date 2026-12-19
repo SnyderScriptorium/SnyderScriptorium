@@ -1439,6 +1439,28 @@ def blog_upload_image():
     return jsonify({"success": True, "url": url}), 201
 
 
+@app.route("/api/blog/upload-video", methods=["POST"])
+@admin_required
+def blog_upload_video():
+    """Upload a video from the admin blog editor. Stores in DB (survives
+    redeploys); served with Range support at /blog/video/<id>."""
+    from store import _validate_video_upload, store_video_data
+    storage = request.files.get("video") or request.files.get("file")
+    if not storage:
+        return jsonify({"error": "No video was attached."}), 400
+    try:
+        data, mime = _validate_video_upload(storage)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    conn = get_db()
+    try:
+        url = store_video_data(conn, data, mime)
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"success": True, "url": url}), 201
+
+
 @app.route("/api/published/<int:post_id>", methods=["GET"])
 @admin_required
 def get_published_post(post_id):
