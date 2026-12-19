@@ -1,5 +1,6 @@
 {%- macro protected_banner(unit) -%}
-    {# The opaque frame lets the banner render without letting it open windows or navigate the site. #}
+    {# A data URL has its own opaque origin. Allow the ad to populate its inner frame,
+       but never let it access the site, open windows or navigate the reader's page. #}
     {% set width, height = (728, 90) if unit == 'ads/leaderboard.html' else ((300, 250) if unit == 'rectangle' else (320, 50)) %}
     {% set banner_document -%}
         <meta charset="utf-8"><style>body{margin:0;overflow:hidden;text-align:center}</style>
@@ -16,8 +17,8 @@
 <script data-cfasync="false" src="https://bauval.org/22/deea84c50e40e79d8b5699e36ae3a7cd"></script>
         {% else %}{% include unit %}{% endif %}
     {%- endset %}
-    <iframe title="Adsterra banner" sandbox="allow-scripts" width="{{ width }}" height="{{ height }}"
-            style="max-width:100%" srcdoc="{{ banner_document|forceescape }}"></iframe>
+    <iframe title="Adsterra banner" sandbox="allow-scripts allow-same-origin" width="{{ width }}" height="{{ height }}"
+            style="max-width:100%" src="data:text/html;charset=utf-8,{{ banner_document|urlencode }}"></iframe>
 {%- endmacro %}
 <!DOCTYPE html>
 <html lang="en">
