@@ -1,24 +1,6 @@
-{%- macro protected_banner(unit) -%}
-    {# A data URL has its own opaque origin. Allow the ad to populate its inner frame,
-       but never let it access the site, open windows or navigate the reader's page. #}
-    {% set width, height = (728, 90) if unit == 'ads/leaderboard.html' else ((300, 250) if unit == 'rectangle' else (320, 50)) %}
-    {% set banner_document -%}
-        <meta charset="utf-8"><style>body{margin:0;overflow:hidden;text-align:center}</style>
-        {% if unit == 'rectangle' %}
-<script>
-  atOptions = {
-    'key' : 'deea84c50e40e79d8b5699e36ae3a7cd',
-    'format' : 'iframe',
-    'height' : 250,
-    'width' : 300,
-    'params' : {}
-  };
-</script>
-<script data-cfasync="false" src="https://bauval.org/22/deea84c50e40e79d8b5699e36ae3a7cd"></script>
-        {% else %}{% include unit %}{% endif %}
-    {%- endset %}
-    <iframe title="Adsterra banner" sandbox="allow-scripts allow-same-origin" width="{{ width }}" height="{{ height }}"
-            style="max-width:100%" src="data:text/html;charset=utf-8,{{ banner_document|urlencode }}"></iframe>
+{%- macro plain_banner(unit) -%}
+    {# Plain Adsterra snippet, rendered directly as provided — no sandbox wrapper. #}
+    {% if unit == 'rectangle' %}{% include 'ads/rectangle.html' %}{% else %}{% include unit %}{% endif %}
 {%- endmacro %}
 <!DOCTYPE html>
 <html lang="en">
@@ -61,7 +43,7 @@
     <aside class="literal-banner-footer" aria-label="Top advertisement"
            style="margin:0 0 18px;padding-top:0;border-top:0">
         <p>Advertisement</p>
-        {{ protected_banner(literal_top_banner) }}
+        {{ plain_banner(literal_top_banner) }}
     </aside>
     {% endif %}
     <aside class="hearth-rail">
@@ -92,7 +74,7 @@
     {% if literal_footer_banner %}
     <aside class="literal-banner-footer" aria-label="Footer advertisement">
         <p>Advertisement</p>
-        {{ protected_banner(literal_footer_banner) }}
+        {{ plain_banner(literal_footer_banner) }}
     </aside>
     {% endif %}
     <footer class="site-footer hearth-footer">
