@@ -1,6 +1,6 @@
 /* Snyder Scriptorium — blog editor photo/video insert + drag-to-resize.
  * - insertBlogPhoto(): toolbar button → phone file picker → upload → insert at cursor.
- * - insertBlogVideo(): same for MP4/WebM/MOV (max 50 MB), inserts a
+ * - insertBlogVideo(): same for MP4/WebM/MOV (max 250 MB), inserts a
  *   <video controls playsinline preload="metadata"> at the cursor.
  * - Tap any image in #postEditor to get corner resize dots (touch + mouse).
  * - Width is stored as inline style so it survives save/publish via innerHTML.
@@ -11,7 +11,10 @@
   var EDITOR_ID = 'postEditor';
   var UPLOAD_URL = '/api/blog/upload-image';
   var VIDEO_UPLOAD_URL = '/api/blog/upload-video';
-  var MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+  var VIDEO_PRELOAD_LIMIT = 50 * 1024 * 1024;
+  var VIDEO_LIMIT_MB = 250;
+  var MAX_VIDEO_BYTES = VIDEO_LIMIT_MB * 1024 * 1024;
+  var VIDEO_CHUNK_BYTES = 2 * 1024 * 1024;
 
   function $(id) { return document.getElementById(id); }
   function editor() { return $(EDITOR_ID); }
@@ -144,7 +147,7 @@
       return;
     }
     if (file.size > MAX_VIDEO_BYTES) {
-      videoStatus(ed, 'That video is over 50 MB. Trim it or lower the recording quality and try again.', true);
+      videoStatus(ed, 'That video is over ' + VIDEO_LIMIT_MB + ' MB. Trim it or lower the recording quality and try again.', true);
       return;
     }
     uploadVideoAndInsert(ed, file);
@@ -174,18 +177,17 @@
     var enabled = [];
     var xhr = null;
     var reader = new FileReader();
+    var large = file.size > VIDEO_PRELOAD_LIMIT;
+    var uploadId = '';
+    var retryTimer;
     var observer = studio ? new MutationObserver(function () {
       if (!studio.classList.contains('hidden') || finished) return;
       finish('Video upload canceled when you left the editor.', true);
-      if (reader.readyState === FileReader.LOADING) reader.abort();
-      if (xhr) xhr.abort();
     }) : null;
     var finished = false;
     var timer = setTimeout(function () {
       finish('Video upload timed out. Check your connection and try again.', true);
-      if (reader.readyState === FileReader.LOADING) reader.abort();
-      if (xhr) xhr.abort();
-    }, 180000);
+    }, 60 * 60 * 1000);
     videoBusy = true;
     for (var i = 0; i < controls.length; i++) {
       if (!controls[i].disabled) {
@@ -200,11 +202,84 @@
       if (finished) return;
       finished = true;
       clearTimeout(timer);
+      clearTimeout(retryTimer);
+      if (reader.readyState === FileReader.LOADING) reader.abort();
+      if (xhr && xhr.readyState !== XMLHttpRequest.DONE) xhr.abort();
+      if (isError && uploadId) {
+        fetch(VIDEO_UPLOAD_URL + '/chunks', {
+          method: 'DELETE', credentials: 'same-origin', headers: {'X-Video-Upload': uploadId}
+        }).catch(function () {}); // Abandoned partial uploads are also cleaned up server-side.
+      }
       if (observer) observer.disconnect();
       videoBusy = false;
       videoInput.value = '';
       for (var j = 0; j < enabled.length; j++) enabled[j].disabled = false;
       videoStatus(ed, message, isError);
+    }
+
+    function attach(url) {
+      try {
+        insertVideoAtCursor(ed, url, large);
+        finish('Video attached. You can now save or publish the post.');
+      } catch (e) {
+        finish('The video uploaded but could not be inserted. Try adding it again.', true);
+      }
+    }
+
+    function sendPart(pos, retries) {
+      if (finished) return;
+      var end = Math.min(file.size, pos + VIDEO_CHUNK_BYTES);
+      xhr = new XMLHttpRequest();
+      xhr.open('POST', VIDEO_UPLOAD_URL + '/chunks', true);
+      xhr.timeout = 120000;
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.setRequestHeader('X-Video-Upload', uploadId);
+      xhr.setRequestHeader('X-Video-Size', String(file.size));
+      xhr.setRequestHeader('X-Video-Offset', String(pos));
+      xhr.upload.onprogress = function (e) {
+        if (!finished && e.lengthComputable && e.total > 0) {
+          var uploaded = pos + (end - pos) * Math.min(e.loaded / e.total, 1);
+          videoStatus(ed, 'Uploading video… ' + Math.min(99, Math.floor(uploaded / file.size * 100)) + '%. Keep this page open.');
+        }
+      };
+      xhr.upload.onload = function () {
+        if (!finished && end === file.size) videoStatus(ed, 'Saving the video to your post…');
+      };
+      function retry() {
+        if (finished) return false;
+        if (retries < 2) {
+          videoStatus(ed, 'Connection interrupted. Retrying this part of the video…');
+          retryTimer = setTimeout(function () { sendPart(pos, retries + 1); }, 1000 * (retries + 1));
+          return true;
+        }
+        return false;
+      }
+      xhr.onload = function () {
+        if (finished) return;
+        var data = {};
+        try { data = JSON.parse(xhr.responseText) || {}; } catch (e) {}
+        if (xhr.status >= 200 && xhr.status < 300) {
+          if (/^\/blog\/video\/\d+$/.test(data.url) && data.received === file.size) {
+            attach(data.url);
+            return;
+          }
+          if (data.received === end && end < file.size) {
+            sendPart(end, 0);
+            return;
+          }
+        }
+        if ([500, 502, 503, 504].indexOf(xhr.status) !== -1 && retry()) return;
+        var hint = xhr.status === 413 ? 'The server rejected this part as too large.' :
+          xhr.status >= 500 ? 'The server could not save the video. Try again in a moment.' :
+          'The server did not accept the video (status ' + xhr.status + ').';
+        finish('Video upload failed: ' + (data.error || hint), true);
+      };
+      xhr.onerror = xhr.ontimeout = function () {
+        if (finished || retry()) return;
+        finish('Video upload failed. Check your connection. For a cloud-only video, download it to your phone first.', true);
+      };
+      xhr.onabort = function () { finish('The video upload was canceled.', true); };
+      xhr.send(file.slice(pos, end));
     }
 
     reader.onerror = function () {
@@ -213,43 +288,12 @@
     reader.onload = function () {
       if (finished) return;
       try {
-        var name = uploadFilename(file, reader.result);
-        var form = new FormData();
-        form.append('video', file, name);
-        xhr = new XMLHttpRequest();
-        xhr.open('POST', VIDEO_UPLOAD_URL, true);
-        videoStatus(ed, 'Uploading video… 0%. Wait before saving or publishing.');
-        xhr.upload.onprogress = function (e) {
-          if (!finished && e.lengthComputable && e.total > 0 && e.loaded < e.total) {
-            videoStatus(ed, 'Uploading video… ' + Math.floor((e.loaded / e.total) * 100) + '%. Wait before saving or publishing.');
-          }
-        };
-        xhr.upload.onload = function () {
-          if (!finished) videoStatus(ed, 'Saving the video to your post…');
-        };
-        xhr.onload = function () {
-          if (finished) return;
-          var data = {};
-          try { data = JSON.parse(xhr.responseText) || {}; } catch (e) {}
-          if (xhr.status >= 200 && xhr.status < 300 && /^\/blog\/video\/\d+$/.test(data.url)) {
-            try {
-              insertVideoAtCursor(ed, data.url);
-              finish('Video attached. You can now save or publish the post.');
-            } catch (e) {
-              finish('The video uploaded but could not be inserted. Try adding it again.', true);
-            }
-          } else {
-            var hint = xhr.status === 413 ? 'That file is too large for the server. Trim it and try again.' :
-              xhr.status >= 500 ? 'The server could not save the video. Try again in a moment.' :
-              'The server did not accept the video (status ' + xhr.status + ').';
-            finish('Video upload failed: ' + (data.error || hint), true);
-          }
-        };
-        xhr.onerror = function () {
-          finish('Video upload failed. Check your connection. For a cloud-only video, download it to your phone first.', true);
-        };
-        xhr.onabort = function () { finish('The video upload was canceled.', true); };
-        xhr.send(form);
+        uploadFilename(file, reader.result);
+        uploadId = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (n) {
+          return n.toString(16).padStart(2, '0');
+        }).join('');
+        videoStatus(ed, 'Uploading video… 0%. Keep this page open.');
+        sendPart(0, 0);
       } catch (e) {
         finish(e.message || 'Could not start the video upload.', true);
       }
@@ -257,14 +301,14 @@
     try { reader.readAsArrayBuffer(file.slice(0, 256)); } catch (e) { reader.onerror(); }
   }
 
-  function insertVideoAtCursor(ed, url) {
+  function insertVideoAtCursor(ed, url, large) {
     ed.focus();
     if (typeof window.restoreSel === 'function') { try { window.restoreSel(); } catch (e) {} }
     var video = document.createElement('video');
     video.src = url;
     video.controls = true;
     video.setAttribute('playsinline', '');
-    video.setAttribute('preload', 'metadata');
+    video.setAttribute('preload', large ? 'none' : 'metadata');
     video.style.cssText = 'max-width:100%;height:auto;display:block;margin:8px auto;';
     video.textContent = 'Your browser does not support embedded video.';
     video.addEventListener('error', function () {
