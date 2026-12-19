@@ -229,7 +229,9 @@ def domain_urls():
 
 _BANNER_FOOTER_ENDPOINTS = frozenset({
     'the_hearth', 'the_blog', 'journalism', 'book_curations', 'bookreviews',
-    'curiosity_cabinet', 'astrology', 'view_post', 'store.store_home', 'store.store_shelf',
+    'curiosity_cabinet', 'astrology', 'view_post', 'about', 'find_us', 'contact',
+    'services', 'merch_shop', 'site_search',
+    'store.store_home', 'store.store_shelf', 'store.store_book',
 })
 _BANNER_WIDTH_HINT = 'Sec-CH-Viewport-Width'
 
@@ -238,8 +240,8 @@ def _eligible_banner_page():
     host = request.host.split(':', 1)[0].lower()
     main = app.config['MAIN_DOMAIN'].removeprefix('www.')
     return (host in {main, 'www.' + main}
-            and request.endpoint in _BANNER_FOOTER_ENDPOINTS
-            and not (require_admin() or require_member() or session.get('pending_signup_id')))
+            and request.method in {'GET', 'HEAD'}
+            and request.endpoint in _BANNER_FOOTER_ENDPOINTS)
 
 
 @app.context_processor
@@ -250,9 +252,12 @@ def literal_banner_footer():
         width = int(raw) if raw.isascii() and raw.isdecimal() and len(raw) <= 5 else 0
         if width >= 792:
             unit = 'ads/leaderboard.html'
-        elif width >= 320:
-            unit = 'ads/mobile.html'
-    return {'literal_footer_banner': unit}
+        elif not width or width >= 320:
+            unit = 'rectangle' if request.endpoint == 'store.store_home' else 'ads/mobile.html'
+        elif width >= 300 and request.endpoint == 'store.store_home':
+            unit = 'rectangle'
+    top_unit = 'ads/mobile.html' if unit and request.endpoint == 'store.store_home' and (not width or width >= 320) else None
+    return {'literal_footer_banner': unit, 'literal_top_banner': top_unit}
 
 
 @app.after_request
