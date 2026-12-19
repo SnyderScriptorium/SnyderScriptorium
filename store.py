@@ -7,7 +7,7 @@ from decimal import Decimal, InvalidOperation
 from xml.sax.saxutils import escape as xml_escape
 
 import requests
-from flask import Blueprint, jsonify, make_response, redirect, render_template, request, session, url_for, abort
+from flask import Blueprint, Response, jsonify, make_response, redirect, render_template, request, session, url_for, abort
 
 from database import get_db, using_postgres, IntegrityError, insert_and_get_id, db_transaction
 
@@ -46,7 +46,14 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024
 # Blog-editor videos live in Postgres too, so keep the cap modest: 50 MB is
 # roughly 1-3 minutes of phone video and bounds DB growth per upload.
 ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".m4v", ".mov", ".webm"}
-MAX_VIDEO_BYTES = 50 * 1024 * 1024
+MAX_VIDEO_BYTES = 50 * 1024 * 1024  # Legacy single-request endpoint.
+LARGE_VIDEO_LIMIT_MB = 250
+LARGE_VIDEO_BYTES = LARGE_VIDEO_LIMIT_MB * 1024 * 1024
+VIDEO_CHUNK_BYTES = 2 * 1024 * 1024
+LARGE_VIDEO_STORAGE_BYTES = 1024 * 1024 * 1024
+VIDEO_UPLOAD_TTL = 6 * 60 * 60
+_video_schema_ready = False
+_video_schema_lock = threading.Lock()
 
 
 def now_string():
@@ -528,6 +535,133 @@ def store_video_data(conn, data, mime):
     return "/blog/video/%d" % video_id
 
 
+def _ensure_video_chunk_tables(conn):
+    global _video_schema_ready
+    if _video_schema_ready:
+        return
+    with _video_schema_lock:
+        if _video_schema_ready:
+            return
+        if using_postgres():
+            # A deploy starts more than one worker, and CREATE IF NOT EXISTS
+            # alone doesn't serialize concurrent first-time schema creation.
+            conn.execute("SELECT pg_advisory_xact_lock(282967402, 1)")
+        ensure_blog_videos_table(conn)
+        blob = "BYTEA" if using_postgres() else "BLOB"
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS blog_video_uploads ("
+            "video_id BIGINT PRIMARY KEY REFERENCES blog_videos(id) ON DELETE CASCADE, "
+            "token TEXT UNIQUE NOT NULL, total BIGINT NOT NULL, received BIGINT NOT NULL, "
+            "updated_at BIGINT NOT NULL)")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS blog_video_chunks ("
+            "video_id BIGINT NOT NULL REFERENCES blog_video_uploads(video_id) ON DELETE CASCADE, "
+            f"part INTEGER NOT NULL, data {blob} NOT NULL, PRIMARY KEY (video_id, part))")
+        conn.commit()
+        _video_schema_ready = True
+
+
+@store_bp.route("/api/blog/upload-video/chunks", methods=["POST", "DELETE"])
+def upload_blog_video_chunk():
+    error = admin_required()
+    if error is not None:
+        return error
+    # Require structured headers, not a cross-origin HTML form submission.
+    token = request.headers.get("X-Video-Upload", "")
+    if not re.fullmatch(r"[0-9a-f]{32}", token):
+        return jsonify({"error": "Missing video upload ID."}), 400
+    if request.method == "POST":
+        try:
+            size = int(request.headers.get("X-Video-Size", ""))
+            pos = int(request.headers.get("X-Video-Offset", ""))
+        except ValueError:
+            return jsonify({"error": "Missing video size or position."}), 400
+        if size < 1 or size > LARGE_VIDEO_BYTES:
+            return jsonify({"error": f"Videos must be {LARGE_VIDEO_LIMIT_MB} MB or less."}), 413
+        if pos < 0 or pos >= size or pos % VIDEO_CHUNK_BYTES:
+            return jsonify({"error": "Invalid video part position."}), 400
+        expected = min(VIDEO_CHUNK_BYTES, size - pos)
+        if request.mimetype != "application/octet-stream" or request.content_length != expected:
+            return jsonify({"error": "Invalid video part length."}), 400
+        data = request.stream.read(expected)
+        if len(data) != expected:
+            return jsonify({"error": "The video part did not finish uploading."}), 400
+    conn = get_db()
+    try:
+        _ensure_video_chunk_tables(conn)
+        with db_transaction(conn):
+            # Serialize upload updates, including quota reservations and staging
+            # cleanup, across workers. Never hold this lock while reading HTTP.
+            if using_postgres():
+                conn.execute("SELECT pg_advisory_xact_lock(282967402, 2)")
+            else:
+                conn.execute("BEGIN IMMEDIATE")
+            upload = conn.execute(
+                "SELECT video_id, total, received FROM blog_video_uploads WHERE token = ?",
+                (token,),
+            ).fetchone()
+            if request.method == "DELETE":
+                if upload and upload["received"] < upload["total"]:
+                    conn.execute("DELETE FROM blog_videos WHERE id = ?", (upload["video_id"],))
+                return "", 204
+            if not upload:
+                if pos != 0:
+                    return jsonify({"error": "The upload expired. Select the video again."}), 409
+                mime = video_mime_for(data)
+                if not mime:
+                    return jsonify({"error": "Choose an MP4, WebM, or MOV video."}), 400
+                conn.execute(
+                    "DELETE FROM blog_videos WHERE id IN (SELECT video_id FROM blog_video_uploads "
+                    "WHERE received < total AND updated_at < ?)", (int(time.time()) - VIDEO_UPLOAD_TTL,))
+                reserved = conn.execute(
+                    "SELECT COALESCE(SUM(total), 0) AS n FROM blog_video_uploads"
+                ).fetchone()["n"]
+                if reserved + size > LARGE_VIDEO_STORAGE_BYTES:
+                    return jsonify({"error": "The site's large-video storage is full. This video was not saved."}), 507
+                video_id = insert_and_get_id(
+                    conn, "INSERT INTO blog_videos(data, mime, date_created) VALUES (?, ?, ?)",
+                    (b"", mime, now_string()))
+                conn.execute(
+                    "INSERT INTO blog_video_uploads(video_id, token, total, received, updated_at) VALUES (?, ?, ?, ?, ?)",
+                    (video_id, token, size, 0, int(time.time())))
+                received = 0
+            else:
+                video_id, received = upload["video_id"], upload["received"]
+                if upload["total"] != size or pos > received:
+                    return jsonify({"error": "Video parts are out of order. Select the video again."}), 409
+            part = pos // VIDEO_CHUNK_BYTES
+            if pos < received:
+                # A retry may follow a committed write whose response was lost.
+                saved = conn.execute(
+                    "SELECT data FROM blog_video_chunks WHERE video_id = ? AND part = ?", (video_id, part)
+                ).fetchone()
+                if not saved or bytes(saved["data"]) != data:
+                    return jsonify({"error": "The retried video part did not match."}), 409
+            else:
+                conn.execute("INSERT INTO blog_video_chunks(video_id, part, data) VALUES (?, ?, ?)",
+                             (video_id, part, data))
+                received = pos + len(data)
+                conn.execute("UPDATE blog_video_uploads SET received = ?, updated_at = ? WHERE video_id = ?",
+                             (received, int(time.time()), video_id))
+            return jsonify({"received": received, "url": f"/blog/video/{video_id}" if received == size else None})
+    finally:
+        conn.close()
+
+
+def _read_video_chunks(video_id, start, end):
+    conn = get_db()
+    try:
+        for part in range(start // VIDEO_CHUNK_BYTES, end // VIDEO_CHUNK_BYTES + 1):
+            row = conn.execute("SELECT data FROM blog_video_chunks WHERE video_id = ? AND part = ?",
+                               (video_id, part)).fetchone()
+            if row is None:
+                raise RuntimeError("A completed video is missing a part.")
+            offset = part * VIDEO_CHUNK_BYTES
+            yield bytes(row["data"])[max(0, start - offset):end - offset + 1]
+    finally:
+        conn.close()
+
+
 def _parse_byte_range(range_header, total):
     """Parse a single HTTP Range. Returns (start, end) inclusive, or None
     if absent/unparseable (serve full body), or 'unsatisfiable'."""
@@ -562,35 +696,37 @@ def serve_blog_video(video_id):
     """Serve a database-backed blog video with Range support for seeking."""
     conn = get_db()
     try:
-        ensure_blog_videos_table(conn)
-        conn.commit()
-        row = conn.execute(
-            "SELECT data, mime FROM blog_videos WHERE id = ?", (video_id,)
+        _ensure_video_chunk_tables(conn)
+        meta = conn.execute(
+            "SELECT v.mime, u.total, u.received FROM blog_videos v "
+            "LEFT JOIN blog_video_uploads u ON v.id = u.video_id WHERE v.id = ?", (video_id,)
         ).fetchone()
+        if not meta or (meta["total"] is not None and meta["received"] != meta["total"]):
+            abort(404)
+        data = None
+        total = meta["total"]
+        if total is None:
+            row = conn.execute("SELECT data FROM blog_videos WHERE id = ?", (video_id,)).fetchone()
+            data = bytes(row["data"])
+            total = len(data)
     finally:
         conn.close()
-    if not row:
-        abort(404)
-    data = row["data"]
-    if isinstance(data, memoryview):
-        data = data.tobytes()
-    data = bytes(data)
-    total = len(data)
-    mime = row["mime"] or "video/mp4"
+    mime = meta["mime"] or "video/mp4"
     byte_range = _parse_byte_range(request.headers.get("Range"), total)
     if byte_range == "unsatisfiable":
         response = make_response(b"", 416)
         response.headers["Content-Range"] = "bytes */%d" % total
         response.headers["Accept-Ranges"] = "bytes"
         return response
-    if byte_range is None:
-        response = make_response(data)
-        response.headers["Content-Length"] = str(total)
+    start, end = byte_range if byte_range is not None else (0, total - 1)
+    if data is None:
+        body = () if request.method == "HEAD" else _read_video_chunks(video_id, start, end)
+        response = Response(body, status=206 if byte_range is not None else 200)
     else:
-        start, end = byte_range
-        response = make_response(data[start:end + 1], 206)
+        response = make_response(data[start:end + 1], 206 if byte_range is not None else 200)
+    response.headers["Content-Length"] = str(end - start + 1)
+    if byte_range is not None:
         response.headers["Content-Range"] = "bytes %d-%d/%d" % (start, end, total)
-        response.headers["Content-Length"] = str(end - start + 1)
     response.headers["Content-Type"] = mime
     response.headers["Accept-Ranges"] = "bytes"
     response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
