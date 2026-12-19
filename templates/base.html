@@ -1,3 +1,24 @@
+{%- macro protected_banner(unit) -%}
+    {# The opaque frame lets the banner render without letting it open windows or navigate the site. #}
+    {% set width, height = (728, 90) if unit == 'ads/leaderboard.html' else ((300, 250) if unit == 'rectangle' else (320, 50)) %}
+    {% set banner_document -%}
+        <meta charset="utf-8"><style>body{margin:0;overflow:hidden;text-align:center}</style>
+        {% if unit == 'rectangle' %}
+<script>
+  atOptions = {
+    'key' : 'deea84c50e40e79d8b5699e36ae3a7cd',
+    'format' : 'iframe',
+    'height' : 250,
+    'width' : 300,
+    'params' : {}
+  };
+</script>
+<script data-cfasync="false" src="https://bauval.org/22/deea84c50e40e79d8b5699e36ae3a7cd"></script>
+        {% else %}{% include unit %}{% endif %}
+    {%- endset %}
+    <iframe title="Adsterra banner" sandbox="allow-scripts" width="{{ width }}" height="{{ height }}"
+            style="max-width:100%" srcdoc="{{ banner_document|forceescape }}"></iframe>
+{%- endmacro %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -35,6 +56,13 @@
         </a>
         <a class="hearth-cart" href="{{ url_for('store.store_cart_page') }}">Cart <span class="store-cart-badge" id="storeCartCount" hidden></span></a>
     </header>
+    {% if literal_top_banner %}
+    <aside class="literal-banner-footer" aria-label="Top advertisement"
+           style="margin:0 0 18px;padding-top:0;border-top:0">
+        <p>Advertisement</p>
+        {{ protected_banner(literal_top_banner) }}
+    </aside>
+    {% endif %}
     <aside class="hearth-rail">
         <details class="hearth-disclosure" id="hearth-navigation" open>
             <summary><span class="hearth-menu-mark" aria-hidden="true"></span> Menu</summary>
@@ -63,7 +91,7 @@
     {% if literal_footer_banner %}
     <aside class="literal-banner-footer" aria-label="Footer advertisement">
         <p>Advertisement</p>
-        {% include literal_footer_banner %}
+        {{ protected_banner(literal_footer_banner) }}
     </aside>
     {% endif %}
     <footer class="site-footer hearth-footer">
