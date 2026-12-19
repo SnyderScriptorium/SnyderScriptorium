@@ -137,6 +137,17 @@ body {
 .full-width-image { display: block !important; width: 100%; max-width: 850px; height: auto; margin: 0 auto !important; border-radius: 6px; }
 
 .blog-feed { display: grid; gap: 16px; margin-top: 25px; }
+/* Journal section index: compact blocks, two across on desktop and on phones
+   so the blocks stay wide and readable (Kaitlyn, 2026-12-15). */
+.blog-feed--sections { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.blog-feed--sections .blog-block { padding: 15px 17px; }
+.blog-feed--sections .blog-block h2 { font-size: 1.2rem; }
+.blog-feed--sections .blog-block p { font-size: .95rem; line-height: 1.4; }
+@media (max-width: 760px) {
+    .blog-feed--sections { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .blog-feed--sections .blog-block { padding: 13px 14px; }
+    .blog-feed--sections .blog-block h2 { font-size: 1.1rem; }
+}
 .blog-block { display: block; padding: 22px 25px; background: #FFFDF8; border: 1px solid #C9B78F; border-radius: 7px; color: #24333B; text-decoration: none; transition: transform .15s ease, box-shadow .15s ease; }
 .blog-block:hover { transform: translateY(-2px); box-shadow: 0 5px 12px rgba(0,0,0,.08); }
 .blog-block h2 { margin: 0 0 7px; color: #5C4033; font-weight: 500; }

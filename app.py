@@ -488,6 +488,17 @@ def astrology():
     return public_category("astrology", "blog_templates/astrology.html")
 
 
+# Journal section each post category belongs to, used for the post page's
+# own back link so a reader returns to the section they came from.
+_POST_SECTION_ENDPOINTS = {
+    "journalism": "journalism",
+    "curations": "book_curations",
+    "reviews": "bookreviews",
+    "curiosity": "curiosity_cabinet",
+    "astrology": "astrology",
+}
+
+
 @app.route("/blog/post/<int:post_id>")
 def view_post(post_id):
     conn = get_db()
@@ -497,7 +508,10 @@ def view_post(post_id):
         abort(404)
     if post["category"] in WRITING_CATEGORIES and not writing_library_published():
         return enforce_retired_post()
-    return render_template("post.html", post=post, back_url=url_for("the_blog"))
+    section_endpoint = _POST_SECTION_ENDPOINTS.get(post["category"])
+    back_url = url_for(section_endpoint) if section_endpoint else url_for("the_blog")
+    back_label = post["category_name"] if section_endpoint else None
+    return render_template("post.html", post=post, back_url=back_url, back_label=back_label)
 
 
 @app.route("/sitemap-blog.xml")
@@ -1929,5 +1943,4 @@ def scriptsmith_beta():
 if __name__ == "__main__":
     init_db()
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
-
 
