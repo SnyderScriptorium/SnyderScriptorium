@@ -101,12 +101,26 @@
   /* ---------- video insert ---------- */
 
   var videoInput = null;
+  var videoMessage = null;
+  var videoBusy = false;
+
+  function videoStatus(ed, msg, isError) {
+    if (!videoMessage) {
+      videoMessage = document.createElement('p');
+      videoMessage.setAttribute('role', 'status');
+      videoMessage.setAttribute('aria-live', 'polite');
+      ed.parentNode.insertBefore(videoMessage, ed);
+    }
+    videoMessage.className = 'status' + (isError ? ' error' : '');
+    videoMessage.textContent = msg;
+  }
+
   function getVideoInput() {
     if (videoInput) return videoInput;
     videoInput = document.createElement('input');
     videoInput.type = 'file';
-    // MP4/WebM play everywhere; MOV mainly Safari. Server re-checks magic bytes.
-    videoInput.accept = 'video/mp4,video/webm,video/quicktime,.mp4,.m4v,.webm,.mov';
+    // Android photo providers don't always advertise the specific video MIME type.
+    videoInput.accept = 'video/*,.mp4,.m4v,.webm,.mov';
     videoInput.style.display = 'none';
     document.body.appendChild(videoInput);
     videoInput.addEventListener('change', onVideoChosen);
@@ -114,50 +128,133 @@
   }
 
   window.insertBlogVideo = function () {
-    getVideoInput().click();
+    if (videoBusy) return;
+    var input = getVideoInput();
+    // Clear the previous selection here, not while its provider file is in use.
+    input.value = '';
+    input.click();
   };
 
   function onVideoChosen() {
-    var files = videoInput.files;
-    if (!files || !files.length) return;
-    var file = files[0];
-    videoInput.value = '';
-    if (file.size > MAX_VIDEO_BYTES) {
-      status('That video is over 50 MB. Trim it or lower the recording quality and try again.', true);
+    var file = videoInput.files && videoInput.files[0];
+    var ed = editor();
+    if (!file || !ed || videoBusy) return;
+    if (!file.size) {
+      videoStatus(ed, 'This video is empty or could not be read. Download it to your phone and select it again.', true);
       return;
     }
-    uploadVideoAndInsert(file);
+    if (file.size > MAX_VIDEO_BYTES) {
+      videoStatus(ed, 'That video is over 50 MB. Trim it or lower the recording quality and try again.', true);
+      return;
+    }
+    uploadVideoAndInsert(ed, file);
   }
 
-  function uploadVideoAndInsert(file) {
-    var ed = editor();
-    if (!ed) { status('Editor not found.', true); return; }
-    status('Uploading video… 0%');
-    var form = new FormData();
-    form.append('video', file, file.name || 'video.mp4');
-    // XHR (not fetch) so a big phone upload can show real progress.
-    var xhr = new XMLHttpRequest();
-    xhr.open('POST', VIDEO_UPLOAD_URL, true);
-    xhr.withCredentials = true;
-    xhr.upload.onprogress = function (e) {
-      if (e.lengthComputable) {
-        status('Uploading video… ' + Math.round((e.loaded / e.total) * 100) + '%');
+  function uploadFilename(file, header) {
+    // A phone photo provider can supply just a display name or a generic
+    // extension. Derive the upload extension from the container in that case.
+    // The endpoint still validates the actual bytes and size itself.
+    var name = (file.name || '').trim();
+    if (/\.(mp4|m4v|mov|webm)$/i.test(name)) return name;
+    var bytes = new Uint8Array(header);
+    if (bytes.length >= 12 && bytes[4] === 102 && bytes[5] === 116 && bytes[6] === 121 && bytes[7] === 112) {
+      if (bytes[8] === 113 && bytes[9] === 116 && bytes[10] === 32 && bytes[11] === 32) return 'video.mov';
+      // Do not label every ISO base media file (HEIC, AVIF, audio, etc.) as MP4.
+      var brand = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+      if (/^(isom|iso[2-9]|mp4[12]|avc1|dash|MSNV|M4V )$/.test(brand)) return 'video.mp4';
+    }
+    if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3 &&
+        /\x42\x82\x84webm/.test(String.fromCharCode.apply(null, bytes))) return 'video.webm';
+    throw new Error('Choose an MP4, WebM, or MOV video. MP4 with H.264 is best for playback.');
+  }
+
+  function uploadVideoAndInsert(ed, file) {
+    var studio = $('write');
+    var controls = studio ? studio.querySelectorAll('.actions button, button[onclick="insertBlogVideo()"]') : [];
+    var enabled = [];
+    var xhr = null;
+    var reader = new FileReader();
+    var observer = studio ? new MutationObserver(function () {
+      if (!studio.classList.contains('hidden') || finished) return;
+      finish('Video upload canceled when you left the editor.', true);
+      if (reader.readyState === FileReader.LOADING) reader.abort();
+      if (xhr) xhr.abort();
+    }) : null;
+    var finished = false;
+    var timer = setTimeout(function () {
+      finish('Video upload timed out. Check your connection and try again.', true);
+      if (reader.readyState === FileReader.LOADING) reader.abort();
+      if (xhr) xhr.abort();
+    }, 180000);
+    videoBusy = true;
+    for (var i = 0; i < controls.length; i++) {
+      if (!controls[i].disabled) {
+        controls[i].disabled = true;
+        enabled.push(controls[i]);
+      }
+    }
+    if (observer) observer.observe(studio, { attributes: true, attributeFilter: ['class'] });
+    videoStatus(ed, 'Reading video from your phone…');
+
+    function finish(message, isError) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      if (observer) observer.disconnect();
+      videoBusy = false;
+      videoInput.value = '';
+      for (var j = 0; j < enabled.length; j++) enabled[j].disabled = false;
+      videoStatus(ed, message, isError);
+    }
+
+    reader.onerror = function () {
+      finish('Could not read this video. Download it to your phone and select it again.', true);
+    };
+    reader.onload = function () {
+      if (finished) return;
+      try {
+        var name = uploadFilename(file, reader.result);
+        var form = new FormData();
+        form.append('video', file, name);
+        xhr = new XMLHttpRequest();
+        xhr.open('POST', VIDEO_UPLOAD_URL, true);
+        videoStatus(ed, 'Uploading video… 0%. Wait before saving or publishing.');
+        xhr.upload.onprogress = function (e) {
+          if (!finished && e.lengthComputable && e.total > 0 && e.loaded < e.total) {
+            videoStatus(ed, 'Uploading video… ' + Math.floor((e.loaded / e.total) * 100) + '%. Wait before saving or publishing.');
+          }
+        };
+        xhr.upload.onload = function () {
+          if (!finished) videoStatus(ed, 'Saving the video to your post…');
+        };
+        xhr.onload = function () {
+          if (finished) return;
+          var data = {};
+          try { data = JSON.parse(xhr.responseText) || {}; } catch (e) {}
+          if (xhr.status >= 200 && xhr.status < 300 && /^\/blog\/video\/\d+$/.test(data.url)) {
+            try {
+              insertVideoAtCursor(ed, data.url);
+              finish('Video attached. You can now save or publish the post.');
+            } catch (e) {
+              finish('The video uploaded but could not be inserted. Try adding it again.', true);
+            }
+          } else {
+            var hint = xhr.status === 413 ? 'That file is too large for the server. Trim it and try again.' :
+              xhr.status >= 500 ? 'The server could not save the video. Try again in a moment.' :
+              'The server did not accept the video (status ' + xhr.status + ').';
+            finish('Video upload failed: ' + (data.error || hint), true);
+          }
+        };
+        xhr.onerror = function () {
+          finish('Video upload failed. Check your connection. For a cloud-only video, download it to your phone first.', true);
+        };
+        xhr.onabort = function () { finish('The video upload was canceled.', true); };
+        xhr.send(form);
+      } catch (e) {
+        finish(e.message || 'Could not start the video upload.', true);
       }
     };
-    xhr.onload = function () {
-      var data = {};
-      try { data = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
-      if (xhr.status >= 200 && xhr.status < 300 && data.url) {
-        insertVideoAtCursor(ed, data.url);
-        status('Video inserted — it will play right in the article.');
-      } else {
-        status('Video upload failed: ' + (data.error || ('server said ' + xhr.status)), true);
-      }
-    };
-    xhr.onerror = function () {
-      status('Video upload failed: connection problem. Check your signal and try again.', true);
-    };
-    xhr.send(form);
+    try { reader.readAsArrayBuffer(file.slice(0, 256)); } catch (e) { reader.onerror(); }
   }
 
   function insertVideoAtCursor(ed, url) {
@@ -170,7 +267,13 @@
     video.setAttribute('preload', 'metadata');
     video.style.cssText = 'max-width:100%;height:auto;display:block;margin:8px auto;';
     video.textContent = 'Your browser does not support embedded video.';
+    video.addEventListener('error', function () {
+      if (!videoBusy && ed.contains(video)) {
+        videoStatus(ed, 'The video is attached, but this browser could not play it. MP4 with H.264 is best for readers.', true);
+      }
+    }, { once: true });
     insertNodeAtCursor(ed, video);
+    ed.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
   function insertNodeAtCursor(ed, node) {
