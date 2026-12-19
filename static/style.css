@@ -185,3 +185,6 @@ body {
     .services-grid { grid-template-columns: 1fr; }
     .inbox-form .cf-turnstile { width: 100%; }
 }
+
+/* Embedded article videos (Publication Studio uploads) */
+.content-section video{max-width:100%;height:auto;display:block;margin:8px auto}
