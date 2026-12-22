@@ -167,6 +167,12 @@
       btn.disabled = false;
     });
   });
+  /* Back from PayPal can restore this page as it was left, button greyed out. */
+  window.addEventListener('pageshow', function(e){
+    if(!e.persisted) return;
+    btn.disabled = false;
+    note.textContent = '';
+  });
 })();
 </script>
 {% endblock %}
