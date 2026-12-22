@@ -1446,7 +1446,7 @@ def create_published():
     category = str(data.get("category", "curations")).strip()
     content = str(data.get("content", ""))
     date_published = str(data.get("date", "")).strip() or now_string()
-    access = "members" if category in {"kwsnyderwriting", "kw_short_stories", "kw_poems", "kw_vignettes"} else "public"
+    access = "members" if data.get("accessLevel") == "members" or category in WRITING_CATEGORIES else "public"
     conn = get_db()
     post_id = insert_and_get_id(conn, "INSERT INTO published_posts(title, category, category_name, content, date_published, access_level) VALUES (?, ?, ?, ?, ?, ?)", (title, category, category_label(category), content, date_published, access))
     conn.commit()
@@ -1515,7 +1515,7 @@ def update_published_post(post_id):
     title = str(data.get("title", "Untitled Post")).strip() or "Untitled Post"
     category = str(data.get("category", "curations")).strip()
     content = str(data.get("content", ""))
-    access = "members" if category in {"kwsnyderwriting", "kw_short_stories", "kw_poems", "kw_vignettes"} else "public"
+    access = "members" if data.get("accessLevel") == "members" or category in WRITING_CATEGORIES else "public"
     conn = get_db()
     row = conn.execute("SELECT id FROM published_posts WHERE id = ?", (post_id,)).fetchone()
     if not row:

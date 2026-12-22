@@ -184,6 +184,25 @@ def _normalize_legacy_data(conn):
     conn.execute("UPDATE page_views SET category = 'kwsnyderwriting' WHERE LOWER(COALESCE(category, '')) = 'journal'")
 
 
+def _move_writing_posts_to_journalism(conn):
+    """One-time owner-requested move (2026-12-22), recorded so it never reruns.
+
+    Published K. W. Snyder Writing posts become Journalism. access_level is left
+    alone, so a members-only post stays off the public site.
+    """
+    marker = "kw_posts_moved_to_journalism"
+    if conn.execute("SELECT 1 FROM site_content WHERE key = ?", (marker,)).fetchone():
+        return
+    conn.execute(
+        "UPDATE published_posts SET category = 'journalism', category_name = 'Journalism' "
+        "WHERE category = 'kwsnyderwriting'"
+    )
+    conn.execute(
+        "INSERT INTO site_content(key,value,updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING",
+        (marker, "done", datetime.now(timezone.utc).isoformat()),
+    )
+
+
 def _install_access_triggers(conn):
     if using_postgres():
         conn.execute(
@@ -435,6 +454,7 @@ def init_db(*, allow_maintenance=False):
             )
             _log_phase("normalizing legacy data")
             _normalize_legacy_data(conn)
+        _move_writing_posts_to_journalism(conn)
         _log_phase("installing access triggers")
         _install_access_triggers(conn)
         # NOTE: no backfill here. Historical page_view classification runs via
