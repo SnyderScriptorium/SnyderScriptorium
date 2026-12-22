@@ -2169,6 +2169,11 @@ def paypal_checkout_return():
             if ok:
                 status = "success"
                 message = ""
+                try:
+                    _remove_paid_cart_items(conn, order["id"])
+                except Exception as exc:
+                    # Payment is recorded; never report it as failed over the cart.
+                    print("[store] cart cleanup failed: %r" % (exc,), flush=True)
             else:
                 message = err or "The payment was not completed."
         except Exception as exc:
@@ -2228,6 +2233,30 @@ def _get_promo_code():
     """The session promo code, if any. Re-validated wherever money is computed."""
     code = session.get("store_promo_code")
     return code if isinstance(code, str) else ""
+
+
+def _remove_paid_cart_items(conn, local_order_id):
+    """After a cart order is paid, take the purchased books out of the cart.
+
+    Buy Now orders are not listed in the session, so they leave the cart
+    alone. Runs once per order, so reloading the thank-you page is safe."""
+    pending = session.get("store_cart_orders") or []
+    if local_order_id not in pending:
+        return
+    cart = _get_cart()
+    rows = conn.execute(
+        "SELECT product_id, quantity FROM store_order_items WHERE order_id = ?",
+        (local_order_id,),
+    ).fetchall()
+    for row in rows:
+        pid = str(row["product_id"])
+        left = cart.get(pid, 0) - int(row["quantity"] or 1)
+        if left > 0:
+            cart[pid] = left
+        else:
+            cart.pop(pid, None)
+    _save_cart(cart)
+    session["store_cart_orders"] = [i for i in pending if i != local_order_id]
 
 
 def _cart_line_items(conn, cart):
@@ -2512,6 +2541,9 @@ def api_cart_checkout():
     )
     conn.commit()
     conn.close()
-    # Only clear the cart once the PayPal order exists.
-    _save_cart({})
+    # Keep the cart while the buyer is on PayPal: if they cancel or back out,
+    # their books are still there. Remember which order came from the cart so
+    # the return handler can clear it once payment succeeds.
+    pending = session.get("store_cart_orders") or []
+    session["store_cart_orders"] = (pending + [local_order_id])[-5:]
     return jsonify({"approval_url": approval_url})
