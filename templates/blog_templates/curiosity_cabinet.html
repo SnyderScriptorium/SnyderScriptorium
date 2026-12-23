@@ -1,8 +1,30 @@
 {% extends "base.html" %}
 {% block title %}Curiosity Cabinet — Snyder Scriptorium{% endblock %}
+{% block head %}
+<style>
+.cabinet-layout { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 18px; align-items: start; margin-top: 25px; }
+.cabinet-layout .blog-feed { margin-top: 0; }
+.cabinet-menu { display: grid; gap: 6px; position: sticky; top: 12px; }
+.cabinet-menu a { padding: 10px; border: 1px solid #C9B78F; border-radius: 6px; background: #FFFDF8; color: #5C4033; text-decoration: none; overflow-wrap: anywhere; }
+.cabinet-menu a[aria-current="page"] { background: #5C4033; color: #FFFDF8; }
+@media (max-width: 620px) {
+  .cabinet-layout { grid-template-columns: 112px minmax(0, 1fr); gap: 10px; }
+  .cabinet-menu a { padding: 9px 7px; font-size: .84rem; }
+  .cabinet-layout .blog-block { padding: 13px; }
+  .cabinet-layout .blog-block h2 { font-size: 1.1rem; overflow-wrap: anywhere; }
+}
+</style>
+{% endblock %}
 {% block content %}
 <section class="blog-page">
   <div class="page-heading"><h1>Curiosity Cabinet</h1></div>
+  <div class="cabinet-layout">
+  <nav class="cabinet-menu" aria-label="Curiosity Cabinet categories">
+    {% for key, label in [(None, 'All'), ('environmental', 'Environmental'), ('miscellaneous', 'Miscellaneous')] %}
+    <a href="{{ url_for('curiosity_cabinet', topic=key) }}"{% if section == key %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <div>
   <div class="blog-feed">
     {% for post in posts %}
     <a class="blog-block" href="{{ url_for('view_post', post_id=post['id']) }}">
@@ -11,19 +33,21 @@
       <p>{{ post['content']|striptags|truncate(180, True, '…') }}</p>
     </a>
     {% else %}
-    <p class="private-label">No Curiosity Cabinet entries have been published yet.</p>
+    <p class="private-label">No {{ section ~ ' ' if section else '' }}Curiosity Cabinet entries have been published yet.</p>
     {% endfor %}
   </div>
   {% if pages > 1 %}
   <nav class="blog-pager" aria-label="Page navigation">
     {% if page > 1 %}
-    <a class="blog-pager-btn" href="{{ url_for(request.endpoint, page=page - 1) }}">← Previous</a>
+    <a class="blog-pager-btn" href="{{ url_for(request.endpoint, page=page - 1, topic=section) }}">← Previous</a>
     {% endif %}
     <span class="blog-pager-info">Page {{ page }} of {{ pages }}</span>
     {% if page < pages %}
-    <a class="blog-pager-btn" href="{{ url_for(request.endpoint, page=page + 1) }}">Next →</a>
+    <a class="blog-pager-btn" href="{{ url_for(request.endpoint, page=page + 1, topic=section) }}">Next →</a>
     {% endif %}
   </nav>
   {% endif %}
+  </div>
+  </div>
 </section>
 {% endblock %}
