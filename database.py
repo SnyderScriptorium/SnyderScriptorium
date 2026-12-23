@@ -203,6 +203,25 @@ def _move_writing_posts_to_journalism(conn):
     )
 
 
+def _sort_curiosity_cabinet(conn):
+    """One-time owner-requested sort (2026-12-22), recorded so it never reruns.
+
+    Posts start as Miscellaneous; these three existing entries are the
+    environmental ones (American Bittern, Save Water for the Tech, extinct plants).
+    """
+    marker = "curiosity_cabinet_first_sort"
+    if conn.execute("SELECT 1 FROM site_content WHERE key = ?", (marker,)).fetchone():
+        return
+    conn.execute(
+        "UPDATE published_posts SET cabinet_section = 'environmental' "
+        "WHERE category = 'curiosity' AND id IN (13, 42, 62)"
+    )
+    conn.execute(
+        "INSERT INTO site_content(key,value,updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING",
+        (marker, "done", datetime.now(timezone.utc).isoformat()),
+    )
+
+
 def _install_access_triggers(conn):
     if using_postgres():
         conn.execute(
@@ -401,6 +420,8 @@ def init_db(*, allow_maintenance=False):
                 "ALTER TABLE page_views ADD COLUMN IF NOT EXISTS access_result TEXT",
                 "ALTER TABLE members ADD COLUMN IF NOT EXISTS paid_through_at TEXT",
                 "ALTER TABLE members ADD COLUMN IF NOT EXISTS last_verified_payment_at TEXT",
+                "ALTER TABLE drafts ADD COLUMN IF NOT EXISTS cabinet_section TEXT NOT NULL DEFAULT 'miscellaneous'",
+                "ALTER TABLE published_posts ADD COLUMN IF NOT EXISTS cabinet_section TEXT NOT NULL DEFAULT 'miscellaneous'",
             ]:
                 conn.execute(statement)
             # Keeps the "any unclassified rows?" check cheap for the on-demand
@@ -437,6 +458,8 @@ def init_db(*, allow_maintenance=False):
             add_columns("members", [("subscription_status", "TEXT NOT NULL DEFAULT 'inactive'"), ("date_created", "TEXT NOT NULL DEFAULT ''"), ("status", "TEXT NOT NULL DEFAULT 'active'"), ("blocked_at", "TEXT"), ("paid_through_at", "TEXT"), ("last_verified_payment_at", "TEXT")])
             add_columns("subscriptions", [("provider", "TEXT"), ("subscription_id", "TEXT"), ("status", "TEXT NOT NULL DEFAULT 'inactive'"), ("date_started", "TEXT"), ("date_ends", "TEXT")])
             add_columns("page_views", [("page_type", "TEXT NOT NULL DEFAULT 'page'"), ("content_id", "INTEGER"), ("category", "TEXT"), ("viewed_at", "TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP"), ("visitor_key", "TEXT"), ("referrer", "TEXT"), ("traffic_source", "TEXT"), ("classified", "INTEGER NOT NULL DEFAULT 0"), ("member_id", "INTEGER"), ("access_result", "TEXT"), ("user_agent", "TEXT NOT NULL DEFAULT ''"), ("is_bot", "INTEGER NOT NULL DEFAULT 0")])
+            for table in ("drafts", "published_posts"):
+                add_columns(table, [("cabinet_section", "TEXT NOT NULL DEFAULT 'miscellaneous'")])
             add_columns("site_content", [("updated_at", "TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP")])
 
         if allow_maintenance:
@@ -455,6 +478,7 @@ def init_db(*, allow_maintenance=False):
             _log_phase("normalizing legacy data")
             _normalize_legacy_data(conn)
         _move_writing_posts_to_journalism(conn)
+        _sort_curiosity_cabinet(conn)
         _log_phase("installing access triggers")
         _install_access_triggers(conn)
         # NOTE: no backfill here. Historical page_view classification runs via

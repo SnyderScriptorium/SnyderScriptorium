@@ -466,11 +466,20 @@ def the_blog():
     return render_template("blog_templates/theblog.html")
 
 
-def public_category(category, template):
+CABINET_SECTIONS = ("environmental", "miscellaneous")
+
+
+def cabinet_section_value(value, fallback="miscellaneous"):
+    return value if value in CABINET_SECTIONS else fallback
+
+
+def public_category(category, template, section=None):
     conn = get_db()
     publication_sql, publication_params = public_post_scope()
     posts = conn.execute("SELECT * FROM published_posts WHERE category = ? AND access_level = 'public'" + publication_sql + " ORDER BY id DESC", (category, *publication_params)).fetchall()
     conn.close()
+    if section:
+        posts = [post for post in posts if post["cabinet_section"] == section]
     try:
         page = int(request.args.get("page", 1))
     except (TypeError, ValueError):
@@ -482,7 +491,7 @@ def public_category(category, template):
     page = min(page, pages)
     page_posts = posts[(page - 1) * per_page:page * per_page]
     return render_template(template, posts=page_posts, category_name=category_label(category),
-                           page=page, pages=pages, total=total)
+                           page=page, pages=pages, total=total, section=section)
 
 
 @app.route("/blog/journalism")
@@ -502,7 +511,8 @@ def bookreviews():
 
 @app.route("/blog/curiosity_cabinet")
 def curiosity_cabinet():
-    return public_category("curiosity", "blog_templates/curiosity_cabinet.html")
+    section = cabinet_section_value(request.args.get("topic"), None)
+    return public_category("curiosity", "blog_templates/curiosity_cabinet.html", section)
 
 
 @app.route("/blog/astrology")
@@ -1366,7 +1376,7 @@ def push_test():
 @admin_required
 def get_drafts():
     conn = get_db()
-    rows = conn.execute("SELECT id, title, category, content, date_created AS date FROM drafts ORDER BY id DESC").fetchall()
+    rows = conn.execute("SELECT id, title, category, content, date_created AS date, cabinet_section FROM drafts ORDER BY id DESC").fetchall()
     conn.close()
     return jsonify([dict(row) for row in rows])
 
@@ -1380,7 +1390,7 @@ def create_draft():
     content = str(data.get("content", ""))
     date_created = str(data.get("date", "")).strip() or now_string()
     conn = get_db()
-    draft_id = insert_and_get_id(conn, "INSERT INTO drafts(title, category, content, date_created) VALUES (?, ?, ?, ?)", (title, category, content, date_created))
+    draft_id = insert_and_get_id(conn, "INSERT INTO drafts(title, category, content, date_created, cabinet_section) VALUES (?, ?, ?, ?, ?)", (title, category, content, date_created, cabinet_section_value(data.get("cabinetSection"))))
     conn.commit()
     conn.close()
     return jsonify({"success": True, "id": draft_id}), 201
@@ -1390,7 +1400,7 @@ def create_draft():
 @admin_required
 def get_draft(draft_id):
     conn = get_db()
-    row = conn.execute("SELECT id, title, category, content, date_created AS date FROM drafts WHERE id = ?", (draft_id,)).fetchone()
+    row = conn.execute("SELECT id, title, category, content, date_created AS date, cabinet_section FROM drafts WHERE id = ?", (draft_id,)).fetchone()
     conn.close()
     if not row:
         return jsonify({"error": "Draft not found"}), 404
@@ -1402,11 +1412,11 @@ def get_draft(draft_id):
 def update_draft(draft_id):
     data = request.get_json() or {}
     conn = get_db()
-    row = conn.execute("SELECT id FROM drafts WHERE id = ?", (draft_id,)).fetchone()
+    row = conn.execute("SELECT id, cabinet_section FROM drafts WHERE id = ?", (draft_id,)).fetchone()
     if not row:
         conn.close()
         return jsonify({"error": "Draft not found"}), 404
-    conn.execute("UPDATE drafts SET title = ?, category = ?, content = ?, date_created = ? WHERE id = ?", (str(data.get("title", "Untitled Draft")).strip() or "Untitled Draft", str(data.get("category", "curations")).strip(), str(data.get("content", "")), str(data.get("date", "")).strip() or now_string(), draft_id))
+    conn.execute("UPDATE drafts SET title = ?, category = ?, content = ?, date_created = ?, cabinet_section = ? WHERE id = ?", (str(data.get("title", "Untitled Draft")).strip() or "Untitled Draft", str(data.get("category", "curations")).strip(), str(data.get("content", "")), str(data.get("date", "")).strip() or now_string(), cabinet_section_value(data.get("cabinetSection"), row["cabinet_section"]), draft_id))
     conn.commit()
     conn.close()
     return jsonify({"success": True})
@@ -1432,7 +1442,7 @@ def get_published():
     offset = (page - 1) * per_page
     conn = get_db()
     total = conn.execute("SELECT COUNT(*) AS n FROM published_posts").fetchone()["n"]
-    rows = conn.execute("SELECT id, title, category, category_name, content, date_published AS date, access_level FROM published_posts ORDER BY id DESC LIMIT ? OFFSET ?", (per_page, offset)).fetchall()
+    rows = conn.execute("SELECT id, title, category, category_name, content, date_published AS date, access_level, cabinet_section FROM published_posts ORDER BY id DESC LIMIT ? OFFSET ?", (per_page, offset)).fetchall()
     conn.close()
     pages = (total + per_page - 1) // per_page
     return jsonify({"posts": [dict(row) for row in rows], "page": page, "pages": pages, "total": total, "per_page": per_page})
@@ -1448,7 +1458,7 @@ def create_published():
     date_published = str(data.get("date", "")).strip() or now_string()
     access = "members" if data.get("accessLevel") == "members" or category in WRITING_CATEGORIES else "public"
     conn = get_db()
-    post_id = insert_and_get_id(conn, "INSERT INTO published_posts(title, category, category_name, content, date_published, access_level) VALUES (?, ?, ?, ?, ?, ?)", (title, category, category_label(category), content, date_published, access))
+    post_id = insert_and_get_id(conn, "INSERT INTO published_posts(title, category, category_name, content, date_published, access_level, cabinet_section) VALUES (?, ?, ?, ?, ?, ?, ?)", (title, category, category_label(category), content, date_published, access, cabinet_section_value(data.get("cabinetSection"))))
     conn.commit()
     conn.close()
     return jsonify({"success": True, "id": post_id}), 201
@@ -1501,7 +1511,7 @@ def blog_upload_video():
 @admin_required
 def get_published_post(post_id):
     conn = get_db()
-    row = conn.execute("SELECT id, title, category, category_name, content, date_published AS date, access_level FROM published_posts WHERE id = ?", (post_id,)).fetchone()
+    row = conn.execute("SELECT id, title, category, category_name, content, date_published AS date, access_level, cabinet_section FROM published_posts WHERE id = ?", (post_id,)).fetchone()
     conn.close()
     if not row:
         return jsonify({"error": "Published post not found"}), 404
@@ -1517,11 +1527,11 @@ def update_published_post(post_id):
     content = str(data.get("content", ""))
     access = "members" if data.get("accessLevel") == "members" or category in WRITING_CATEGORIES else "public"
     conn = get_db()
-    row = conn.execute("SELECT id FROM published_posts WHERE id = ?", (post_id,)).fetchone()
+    row = conn.execute("SELECT id, cabinet_section FROM published_posts WHERE id = ?", (post_id,)).fetchone()
     if not row:
         conn.close()
         return jsonify({"error": "Post not found"}), 404
-    conn.execute("UPDATE published_posts SET title = ?, category = ?, category_name = ?, content = ?, access_level = ? WHERE id = ?", (title, category, category_label(category), content, access, post_id))
+    conn.execute("UPDATE published_posts SET title = ?, category = ?, category_name = ?, content = ?, access_level = ?, cabinet_section = ? WHERE id = ?", (title, category, category_label(category), content, access, cabinet_section_value(data.get("cabinetSection"), row["cabinet_section"]), post_id))
     conn.commit()
     conn.close()
     return jsonify({"success": True})
@@ -1543,11 +1553,11 @@ def delete_published_post(post_id):
 @admin_required
 def unpublish_post(post_id):
     conn = get_db()
-    row = conn.execute("SELECT title, category, content, date_published FROM published_posts WHERE id = ?", (post_id,)).fetchone()
+    row = conn.execute("SELECT title, category, content, date_published, cabinet_section FROM published_posts WHERE id = ?", (post_id,)).fetchone()
     if not row:
         conn.close()
         return jsonify({"error": "Published post not found"}), 404
-    conn.execute("INSERT INTO drafts(title, category, content, date_created) VALUES (?, ?, ?, ?)", (row["title"], row["category"], row["content"], row["date_published"]))
+    conn.execute("INSERT INTO drafts(title, category, content, date_created, cabinet_section) VALUES (?, ?, ?, ?, ?)", (row["title"], row["category"], row["content"], row["date_published"], row["cabinet_section"]))
     conn.execute("DELETE FROM published_posts WHERE id = ?", (post_id,))
     conn.commit()
     conn.close()
