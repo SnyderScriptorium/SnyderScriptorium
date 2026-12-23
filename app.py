@@ -155,6 +155,9 @@ def admin_required(view):
 _WRITING_READER_ENDPOINTS = frozenset({
     'kwsnyderwriting_entry', 'view_member_post', 'kwsnyderwriting_section',
     'view_novel', 'view_chapter', 'submit_reader_feedback',
+    # Membership info, terms and sign-in pages (owner asked for them down).
+    'kwsnyderwriting_membership', 'membership_terms', 'member_login',
+    'member_signup',
 })
 
 

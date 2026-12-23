@@ -4,6 +4,7 @@ import sys
 import uuid
 from flask import request, session, g
 from analytics_common import classify_path, traffic_source_label, is_spam_referrer
+from library_availability import writing_library_published
 from database import get_db
 
 
@@ -155,6 +156,12 @@ def register(app):
         if path.startswith(('/static/', '/api/', '/admin')):
             return None
         if not _is_trackable_page(path):
+            return None
+
+        # Closed membership pages only serve the "closed" notice, so a hit
+        # on them is not a page view.
+        if not writing_library_published() and (
+                path == '/membership-terms' or path.startswith('/kwsnyderwriting')):
             return None
 
         # Admins should be able to browse/test the public site without
