@@ -163,6 +163,37 @@ def label(path, typ, cat, title):
     return CATEGORIES.get(str(cat), pretty_path(path))
 
 
+# Posts removed before their titles were saved on delete/unpublish.
+EARLIER_REMOVED_TITLES = {63: "Homeless Camp Forced to Clear Out"}
+
+
+def post_titles_for(conn, paths):
+    """Titles for /blog/post/<id> paths, including posts no longer published."""
+    ids = {}
+    for path in paths:
+        match = re.match(r"^/blog/post/(\d+)$", path)
+        if match:
+            ids[path] = int(match.group(1))
+    if not ids:
+        return {}
+    wanted = sorted(set(ids.values()))
+    marks = ",".join("?" for _ in wanted)
+    live = {}
+    for row in conn.execute(f"SELECT id, title FROM published_posts WHERE id IN ({marks})", tuple(wanted)).fetchall():
+        live[int(rowval(row, 0, "id"))] = str(rowval(row, 1, "title") or "").strip()
+    saved = {}
+    for row in conn.execute("SELECT key, value FROM site_content WHERE key LIKE 'removed_post_title:%'").fetchall():
+        saved[str(rowval(row, 0, "key"))] = str(rowval(row, 1, "value") or "").strip()
+    titles = {}
+    for path, post_id in ids.items():
+        if post_id in live:
+            titles[path] = live[post_id] or "Untitled post #%d" % post_id
+        else:
+            old = saved.get("removed_post_title:%d" % post_id) or EARLIER_REMOVED_TITLES.get(post_id)
+            titles[path] = "%s (removed)" % old if old else "Removed post #%d" % post_id
+    return titles
+
+
 def source_label(value, referrer=""):
     """Prefer the stored label; otherwise map the referrer via analytics_common."""
     if value and str(value).strip(): return str(value).strip()
@@ -341,6 +372,7 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
     chart_max, chart_ticks = 1, [0, 1]
     drilldown = None
     content_page_items, content_pages, content_total = [], 1, 0
+    all_post_views = []
     traffic_sources, source_page_items = [], []
     source_pages, source_total = 1, 0
     counts = {}
@@ -442,6 +474,7 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
             """, params).fetchall()
 
             content = []
+            post_titles = post_titles_for(conn, [clean_path(rowval(row, 0, "path")) for row in rows])
             for row in rows:
                 path = clean_path(rowval(row, 0, "path")); typ = rowval(row, 1, "page_type")
                 cat = rowval(row, 3, "category"); title = rowval(row, 4, "title"); effective = typ
@@ -450,7 +483,7 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
                 elif "/kwsnyderwriting/novel/" in path and "/chapter/" in path: effective = "chapter"
                 elif "/kwsnyderwriting/novel/" in path: effective = "novel"
                 content.append({
-                    "title": label(path, effective, cat, title),
+                    "title": label(path, effective, cat, post_titles.get(path) or title),
                     "category": CATEGORIES.get(cat, "K. W. Snyder Writing" if str(cat).lower() == "journal" else (cat or LABELS.get(path, "Home"))),
                     "content_type": effective,
                     "views": int(rowval(row, 5, "views") or 0),
@@ -473,6 +506,8 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
                     _merged.append(item)
             _merged.sort(key=lambda x: (-x["views"], x["path"]))
             content = _merged
+            # Every post, not only those that made the first page of all content.
+            all_post_views = [item for item in content if item["content_type"] == "post"]
             content_page_items, content_page, content_pages, content_total = paginate(content, content_page)
 
             if drilldown is not None:
@@ -702,7 +737,7 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
             "unique_visitors": unique, "returning_visitors": returning, "regulars": regulars,
             "all_time_views": all_time, "daily_views": daily,
             "published_in_period": published_in_period, "chapters_in_period": chapters_in_period,
-            "chart_max": chart_max, "chart_ticks": chart_ticks, "drilldown": drilldown, "content_views": content_page_items,
+            "chart_max": chart_max, "chart_ticks": chart_ticks, "drilldown": drilldown, "content_views": content_page_items, "post_views": all_post_views,
             "content_pagination": {"page": content_page, "pages": content_pages, "total": content_total},
             "traffic_sources": traffic_sources, "source_details": source_page_items,
             "source_pagination": {"page": source_page, "pages": source_pages, "total": source_total},

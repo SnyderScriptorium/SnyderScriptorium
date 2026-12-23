@@ -1540,10 +1540,18 @@ def update_published_post(post_id):
     return jsonify({"success": True})
 
 
+def remember_removed_title(conn, post_id):
+    """Keep a removed post's title so the stats can still name it."""
+    row = conn.execute("SELECT title FROM published_posts WHERE id = ?", (post_id,)).fetchone()
+    if row:
+        conn.execute("INSERT INTO site_content(key,value,updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at", ("removed_post_title:%d" % post_id, row["title"] or "", datetime.now().isoformat()))
+
+
 @app.route("/api/published/<int:post_id>", methods=["DELETE"])
 @admin_required
 def delete_published_post(post_id):
     conn = get_db()
+    remember_removed_title(conn, post_id)
     cur = conn.execute("DELETE FROM published_posts WHERE id = ?", (post_id,))
     conn.commit()
     conn.close()
@@ -1561,6 +1569,7 @@ def unpublish_post(post_id):
         conn.close()
         return jsonify({"error": "Published post not found"}), 404
     conn.execute("INSERT INTO drafts(title, category, content, date_created, cabinet_section) VALUES (?, ?, ?, ?, ?)", (row["title"], row["category"], row["content"], row["date_published"], row["cabinet_section"]))
+    remember_removed_title(conn, post_id)
     conn.execute("DELETE FROM published_posts WHERE id = ?", (post_id,))
     conn.commit()
     conn.close()
