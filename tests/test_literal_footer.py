@@ -60,8 +60,7 @@ class LiteralFooterTests(unittest.TestCase):
             '/', '/about', '/blog', '/blog/journalism', '/blog/bookcurations',
             '/blog/bookreviews', '/blog/curiosity_cabinet', '/blog/astrology',
             f'/blog/post/{self.post_id}', '/find-us', '/contact', '/services',
-            '/merch', '/search?q=book', '/kwsnyderwriting/membership',
-            '/membership-terms', '/scriptsmith-beta',
+            '/merch', '/search?q=book', '/scriptsmith-beta',
         )
         with app.test_client() as c:
             for route in routes:

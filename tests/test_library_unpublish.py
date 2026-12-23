@@ -33,10 +33,11 @@ class LibraryUnpublishTests(unittest.TestCase):
                     self.assertEqual(client.get(f'/blog/post/{journal}', base_url=origin).status_code, 200)
                     self.assertNotIn(f'/blog/post/{fiction}<'.encode(), client.get('/sitemap-blog.xml', base_url=origin).data)
                     self.assertNotIn(b'/kwsnyderwriting', client.get('/sitemap-pages.xml', base_url=origin).data)
-                    support = client.get('/kwsnyderwriting/membership', base_url=origin)
-                    self.assertEqual(support.status_code, 200)
-                    self.assertIn(b'front-signin-email', support.data)
-                    self.assertNotIn(b'id="panel-signup"',support.data)
+                    for path in ('/kwsnyderwriting/membership', '/membership-terms', '/kwsnyderwriting/login'):
+                        closed = client.get(path, base_url=origin)
+                        self.assertEqual(closed.status_code, 410, path)
+                        self.assertNotIn(b'front-signin-email', closed.data)
+                        self.assertNotIn(b'href="/kwsnyderwriting/membership', closed.data)
                     self.assertEqual(client.post('/kwsnyderwriting/novel/1/chapter/1/feedback', base_url=origin).status_code, 410)
                 with patch.dict('os.environ', WRITING_LIBRARY_PUBLICATION='published'):
                     self.assertIn(b'LanternFable', client.get(f'/blog/post/{fiction}', base_url=origin).data)
