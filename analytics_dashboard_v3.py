@@ -374,6 +374,7 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
     content_page_items, content_pages, content_total = [], 1, 0
     all_post_views = []
     traffic_sources, source_page_items = [], []
+    countries, us_states = [], []
     source_pages, source_total = 1, 0
     counts = {}
     new_last_30 = new_subs = cancelled = 0
@@ -548,6 +549,22 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
         except Exception:
             source_page_items, source_pages, source_total = [], 1, 0
             traffic_sources = []
+
+        try:
+            def places(column, extra=""):
+                rows = conn.execute(f"""
+                    SELECT pv.{column} AS code, COUNT(*) AS views,
+                           COUNT(DISTINCT pv.visitor_key) AS unique_visitors
+                    FROM page_views pv {where} AND pv.{column} <> ''{extra}
+                    GROUP BY pv.{column} ORDER BY views DESC, code
+                """, params).fetchall()
+                return [{"code": rowval(r, 0, "code"), "views": int(rowval(r, 1, "views") or 0),
+                         "unique_visitors": int(rowval(r, 2, "unique_visitors") or 0)} for r in rows]
+            countries = places("country")
+            us_states = places("region", " AND pv.country = 'US'")
+        except Exception as exc:
+            print("[analytics] location report failed: %s" % exc, flush=True)
+            countries, us_states = [], []
 
         try:
             counts = {str(rowval(r, 0, "subscription_status") or "inactive"): int(rowval(r, 1, "count") or 0)
@@ -740,6 +757,7 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
             "chart_max": chart_max, "chart_ticks": chart_ticks, "drilldown": drilldown, "content_views": content_page_items, "post_views": all_post_views,
             "content_pagination": {"page": content_page, "pages": content_pages, "total": content_total},
             "traffic_sources": traffic_sources, "source_details": source_page_items,
+            "countries": countries, "us_states": us_states,
             "source_pagination": {"page": source_page, "pages": source_pages, "total": source_total},
             "members": {
                 "total": sum(counts.values()), "active": counts.get("active", 0), "past_due": counts.get("past_due", 0),

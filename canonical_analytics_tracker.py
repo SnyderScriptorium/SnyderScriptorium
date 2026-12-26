@@ -6,6 +6,7 @@ from flask import request, session, g
 from analytics_common import classify_path, traffic_source_label, is_spam_referrer
 from library_availability import writing_library_published
 from database import get_db
+from geo_lookup import lookup as geo_lookup
 
 
 def _log_tracker_failure(where, exc):
@@ -196,8 +197,8 @@ def register(app):
         try:
             conn = get_db()
             conn.execute(
-                'INSERT INTO page_views(path,page_type,content_id,category,visitor_key,referrer,traffic_source,classified,user_agent,is_bot) VALUES (?,?,?,?,?,?,?,1,?,0)',
-                (path, page_type, content_id, category, visitor_key, referrer, _source(referrer, utm_source), user_agent[:300]),
+                'INSERT INTO page_views(path,page_type,content_id,category,visitor_key,referrer,traffic_source,classified,user_agent,is_bot,country,region) VALUES (?,?,?,?,?,?,?,1,?,0,?,?)',
+                (path, page_type, content_id, category, visitor_key, referrer, _source(referrer, utm_source), user_agent[:300], *geo_lookup(_client_ip())),
             )
             conn.commit()
         except Exception as exc:
@@ -259,8 +260,8 @@ def register(app):
             try:
                 conn = get_db()
                 conn.execute(
-                    'INSERT INTO page_views(path,page_type,content_id,category,visitor_key,referrer,traffic_source,classified,member_id,access_result,user_agent,is_bot) VALUES (?,?,?,?,?,?,?,?,?,?,?,0)',
-                    (path, page_type, content_id, category, visitor_key, referrer, _source(referrer, utm_source), 1, member_id, access_result, user_agent[:300]),
+                    'INSERT INTO page_views(path,page_type,content_id,category,visitor_key,referrer,traffic_source,classified,member_id,access_result,user_agent,is_bot,country,region) VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?)',
+                    (path, page_type, content_id, category, visitor_key, referrer, _source(referrer, utm_source), 1, member_id, access_result, user_agent[:300], *geo_lookup(_client_ip())),
                 )
                 conn.commit()
             except Exception as exc:

@@ -418,6 +418,8 @@ def init_db(*, allow_maintenance=False):
                 "ALTER TABLE page_views ADD COLUMN IF NOT EXISTS is_bot INTEGER NOT NULL DEFAULT 0",
                 "ALTER TABLE page_views ADD COLUMN IF NOT EXISTS member_id BIGINT",
                 "ALTER TABLE page_views ADD COLUMN IF NOT EXISTS access_result TEXT",
+                "ALTER TABLE page_views ADD COLUMN IF NOT EXISTS country TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE page_views ADD COLUMN IF NOT EXISTS region TEXT NOT NULL DEFAULT ''",
                 "ALTER TABLE members ADD COLUMN IF NOT EXISTS paid_through_at TEXT",
                 "ALTER TABLE members ADD COLUMN IF NOT EXISTS last_verified_payment_at TEXT",
                 "ALTER TABLE drafts ADD COLUMN IF NOT EXISTS cabinet_section TEXT NOT NULL DEFAULT 'miscellaneous'",
@@ -457,7 +459,7 @@ def init_db(*, allow_maintenance=False):
 
             add_columns("members", [("subscription_status", "TEXT NOT NULL DEFAULT 'inactive'"), ("date_created", "TEXT NOT NULL DEFAULT ''"), ("status", "TEXT NOT NULL DEFAULT 'active'"), ("blocked_at", "TEXT"), ("paid_through_at", "TEXT"), ("last_verified_payment_at", "TEXT")])
             add_columns("subscriptions", [("provider", "TEXT"), ("subscription_id", "TEXT"), ("status", "TEXT NOT NULL DEFAULT 'inactive'"), ("date_started", "TEXT"), ("date_ends", "TEXT")])
-            add_columns("page_views", [("page_type", "TEXT NOT NULL DEFAULT 'page'"), ("content_id", "INTEGER"), ("category", "TEXT"), ("viewed_at", "TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP"), ("visitor_key", "TEXT"), ("referrer", "TEXT"), ("traffic_source", "TEXT"), ("classified", "INTEGER NOT NULL DEFAULT 0"), ("member_id", "INTEGER"), ("access_result", "TEXT"), ("user_agent", "TEXT NOT NULL DEFAULT ''"), ("is_bot", "INTEGER NOT NULL DEFAULT 0")])
+            add_columns("page_views", [("page_type", "TEXT NOT NULL DEFAULT 'page'"), ("content_id", "INTEGER"), ("category", "TEXT"), ("viewed_at", "TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP"), ("visitor_key", "TEXT"), ("referrer", "TEXT"), ("traffic_source", "TEXT"), ("classified", "INTEGER NOT NULL DEFAULT 0"), ("member_id", "INTEGER"), ("access_result", "TEXT"), ("user_agent", "TEXT NOT NULL DEFAULT ''"), ("is_bot", "INTEGER NOT NULL DEFAULT 0"), ("country", "TEXT NOT NULL DEFAULT ''"), ("region", "TEXT NOT NULL DEFAULT ''")])
             for table in ("drafts", "published_posts"):
                 add_columns(table, [("cabinet_section", "TEXT NOT NULL DEFAULT 'miscellaneous'")])
             add_columns("site_content", [("updated_at", "TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP")])
