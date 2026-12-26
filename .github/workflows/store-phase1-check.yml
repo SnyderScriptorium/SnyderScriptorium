@@ -46,16 +46,16 @@ jobs:
               '/admin/inbox',
               '/admin/store',
               '/admin/find-us',
-              '/api/find-us',
           ]
           for path in protected_paths:
               response = client.get(path, follow_redirects=False)
               if response.status_code != 302 or '/admin/login' not in response.headers.get('Location', ''):
                   raise SystemExit(f'ADMIN LOGIN REGRESSION: {path} was not protected.')
-          # Store admin APIs intentionally return JSON 401 responses, not HTML redirects.
-          response = client.get('/api/store/admin/products', follow_redirects=False)
-          if response.status_code != 401 or not response.is_json or 'error' not in response.get_json():
-              raise SystemExit('ADMIN API LOGIN REGRESSION: /api/store/admin/products must return JSON HTTP 401 when logged out.')
+          # Admin APIs intentionally return JSON 401 responses, not HTML redirects.
+          for path in ['/api/store/admin/products', '/api/find-us']:
+              response = client.get(path, follow_redirects=False)
+              if response.status_code != 401 or not response.is_json or 'error' not in response.get_json():
+                  raise SystemExit(f'ADMIN API LOGIN REGRESSION: {path} must return JSON HTTP 401 when logged out.')
           with client.session_transaction() as sess:
               sess['admin_logged_in'] = True
               sess['admin_auth_version'] = '2026-08-16-1'
