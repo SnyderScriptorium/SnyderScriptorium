@@ -360,7 +360,7 @@ function renderRegularVisitors(rows,total){
   });
   if(Number(total)>rows.length){const note=document.createElement('p');note.className='note';note.textContent='Details are available for '+rows.length+' of '+Number(total)+' regular visitors.';el.appendChild(note)}
 }
-function setStatsTab(t){const po=document.getElementById("statsPaneOverview"),ps=document.getElementById("statsPaneSources"),pt=document.getElementById("statsPaneStore");if(po)po.style.display=(t==="overview"?"":"none");if(ps)ps.style.display=(t==="sources"?"":"none");if(pt)pt.style.display=(t==="store"?"":"none");const bo=document.getElementById("statsTabOverview"),bs=document.getElementById("statsTabSources"),bt=document.getElementById("statsTabStore");if(bo)bo.className=(t==="overview"?"":"light");if(bs)bs.className=(t==="sources"?"":"light");if(bt)bt.className=(t==="store"?"":"light");try{localStorage.setItem("statsAdminTab",t)}catch(_){};if(t==="store")loadStoreStats(window.statsPeriod||"30");}
+function setStatsTab(t){const po=document.getElementById("statsPaneOverview"),ps=document.getElementById("statsPaneSources"),pt=document.getElementById("statsPaneStore");if(po)po.style.display=(t==="overview"?"":"none");if(ps)ps.style.display=(t==="sources"?"":"none");if(pt)pt.style.display=(t==="store"?"":"none");const bo=document.getElementById("statsTabOverview"),bs=document.getElementById("statsTabSources"),bt=document.getElementById("statsTabStore");if(bo)bo.className=(t==="overview"?"":"light");if(bs)bs.className=(t==="sources"?"":"light");if(bt)bt.className=(t==="store"?"":"light");try{localStorage.setItem("statsAdminTab",t)}catch(_){};if(t==="store")loadStoreStats(window.statsPeriod||"30");else if(window.statsPeriod&&window.loadStats&&window.statsPeriod!==window.analyticsPeriod)loadStats(window.statsPeriod);}
 function setStatsPeriod(p,btn){window.statsPeriod=p;
 try{
 var container=btn?btn.parentElement:document.querySelector('.actions');
@@ -388,10 +388,10 @@ var stride=Math.max(1,Math.ceil(points.length/8));
 points.forEach(function(p,i){if(i%stride===0||i===points.length-1){var x=left+(points.length===1?cw/2:(i/(points.length-1))*cw);var d=String(p.date||"");var lbl=d.slice(5);if(d.indexOf("T")>=0){var hh=parseInt(d.slice(11,13),10);lbl=(hh%12===0?12:hh%12)+" "+(hh<12?"AM":"PM");}ctx.fillText(lbl,x,h-8);}});
 ctx.textAlign="left";
 }
-async function loadStoreStats(period){period=period||window.statsPeriod||"30";window.statsPeriod=period;
+async function loadStoreStats(period){period=period||window.statsPeriod||"30";window.statsPeriod=period;if(window.markStatsPeriod)window.markStatsPeriod(period);if(window.statsStatus)window.statsStatus("Loading store numbers…");
 try{
 var pd=period==="1"?"day":period==="7"?"7d":period==="90"?"90d":period==="365"?"1y":period==="all"?"all":"30d";var d=await api("/api/analytics/store?period="+pd+"&_="+Date.now(),{cache:"no-store"});
-if(!d)return;
+if(!d||window.statsPeriod!==period)return;if(window.statsStatus)window.statsStatus("");
 var sp=document.getElementById("statStorePosted");
 if(sp)sp.textContent=d.books_posted||0;
 var ss=document.getElementById("statStoreSold");
@@ -422,7 +422,7 @@ tb.innerHTML=ph;
 }
 }catch(e){showStatus(e.message,true)}
 }
-let _rzW=window.innerWidth,_rzT=null;window.addEventListener('resize',()=>{if(window.innerWidth===_rzW)return;_rzW=window.innerWidth;clearTimeout(_rzT);_rzT=setTimeout(()=>{if(window.analyticsPeriod&&$("stats")&&!$("stats").classList.contains('hidden'))loadStats(window.analyticsPeriod)},300)});async function refreshCounts(){const results=await Promise.allSettled([api(urls.drafts),api(urls.published),api(urls.manuscripts)]),[drafts,published,manuscripts]=results;if(drafts.status==="fulfilled"){$("draftCount").textContent=drafts.value.length;const draftStat=$("statDrafts");if(draftStat)draftStat.textContent=drafts.value.length}if(published.status==="fulfilled")$("statPublished").textContent=(published.value.total??published.value.length);if(manuscripts.status==="fulfilled")$("statBooks").textContent=(manuscripts.value.books||[]).length}
+let _rzW=window.innerWidth,_rzT=null;window.addEventListener('resize',()=>{if(window.innerWidth===_rzW)return;_rzW=window.innerWidth;clearTimeout(_rzT);_rzT=setTimeout(()=>{if(window.analyticsPeriod&&$("stats")&&!$("stats").classList.contains('hidden'))loadStats(window.analyticsPeriod)},300)});async function refreshCounts(){const results=await Promise.allSettled([api(urls.drafts),api(urls.published),api(urls.manuscripts)]),[drafts,published,manuscripts]=results;if(drafts.status==="fulfilled"){$("draftCount").textContent=drafts.value.length;const draftStat=$("statDrafts");if(draftStat)draftStat.textContent=drafts.value.length}if(published.status==="fulfilled"&&!window.analyticsPeriod)$("statPublished").textContent=(published.value.total??published.value.length);if(manuscripts.status==="fulfilled"&&!window.analyticsPeriod)$("statBooks").textContent=(manuscripts.value.books||[]).length}
 function cabinetTag(p){return p.category==="curiosity"?(p.cabinet_section==="environmental"?" — Environmental":" — Miscellaneous"):""}function cat(c){return{journalism:"Journalism",curations:"Book Curations",reviews:"Book Reviews",curiosity:"Curiosity Cabinet",astrology:"Astrology",kwsnyderwriting:"K. W. Snyder Writing",kw_short_stories:"K. W. Snyder Writing — Short Stories",kw_poems:"K. W. Snyder Writing — Poems",kw_vignettes:"K. W. Snyder Writing — Vignettes"}[c]||"Site Page"}function esc(v){const d=document.createElement("div");d.textContent=v??"";return d.innerHTML}
 window.addEventListener("DOMContentLoaded",()=>{syncAccess();refreshCounts();loadDrafts();loadPublished();loadBooks();loadSiteSyncTokens();setupAdminPush();});
 </script>
