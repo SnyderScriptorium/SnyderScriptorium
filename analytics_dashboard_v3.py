@@ -408,7 +408,18 @@ def _finalize_series(items, period):
 # Short TTL cache for analytics reports. Data trickles in slowly; no need to
 # re-run 10+ queries when she taps between periods within a minute.
 _REPORT_CACHE = {}
-_REPORT_TTL = 60  # seconds
+_REPORT_TTL = 60  # seconds, for today
+_REPORT_TTL_LONG = 300  # seconds, for every longer period
+_REGULARS_CACHE = {}
+_REGULARS_TTL = 600
+
+
+def _rollback(conn):
+    # Postgres refuses every later query after a failed one until rollback.
+    try:
+        conn.rollback()
+    except Exception:
+        pass
 
 def _safe_page(value, default=1):
     """Page number from an untrusted query string: never raises, never < 1."""
@@ -423,10 +434,11 @@ def report(period, content_page=1, source_page=1, drill_path=None):
     # Unvalidated int() here used to 500 on ?content_page=abc; validate first.
     content_page = _safe_page(content_page)
     source_page = _safe_page(source_page)
-    _ck = (str(period), content_page, source_page, str(drill_path or ""))
+    _period = normalize_period(period)
+    _ck = (_period, content_page, source_page, str(drill_path or ""))
     _now = time.time()
     _hit = _REPORT_CACHE.get(_ck)
-    if _hit and _now - _hit[0] < _REPORT_TTL:
+    if _hit and _now - _hit[0] < (_REPORT_TTL if _period == "day" else _REPORT_TTL_LONG):
         return _hit[1]
     _result = _report_uncached(period, content_page, source_page, drill_path)
     _REPORT_CACHE[_ck] = (_now, _result)
@@ -438,6 +450,7 @@ def report(period, content_page=1, source_page=1, drill_path=None):
 
 
 def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
+    import time
     period = normalize_period(period)
     start = start_for(period)
     content_page = _safe_page(content_page)
@@ -469,43 +482,37 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
     store_views = store_uniques = books_posted = books_sold = 0
     store_daily, store_books, store_paths = [], [], []
     try:
+        # One read of the period's rows feeds the totals, returning visitors
+        # and the chart, so long periods do not load the same rows four times.
         try:
-            total = int(rowval(conn.execute(f"SELECT COUNT(*) AS total FROM page_views pv{where}", params).fetchone(), 0, "total") or 0)
-            unique = int(rowval(conn.execute(
-                f"SELECT COUNT(DISTINCT pv.visitor_key) AS unique_visitors FROM page_views pv{where}"
-                ' AND pv.visitor_key IS NOT NULL',
-            ).fetchone(), 0, "unique_visitors") or 0)
-        except Exception:
-            total = unique = 0
+            period_rows = [
+                (rowval(r, 0, "viewed_at"), rowval(r, 1, "visitor_key"), rowval(r, 2, "path"))
+                for r in conn.execute(f"SELECT pv.viewed_at AS viewed_at,pv.visitor_key AS visitor_key,pv.path AS path FROM page_views pv{where}", params).fetchall()
+            ]
+        except Exception as exc:
+            print("[analytics] period rows failed: %s" % exc, flush=True)
+            period_rows = []
+            _rollback(conn)
+        total = len(period_rows)
+        unique = len({r[1] for r in period_rows if r[1]})
         # Returning visitors: distinct visitors with 2+ separate visit sessions in the period.
         # A session ends after 30 min of inactivity. Leaving and coming back = returning.
         try:
-            _sess_where = " WHERE pv.is_bot = 0 AND pv.viewed_at >= ?" if start else " WHERE pv.is_bot = 0"
-            _sess_params = [start.isoformat()] if start else []
-            _sess_rows = conn.execute(
-                f"SELECT pv.visitor_key, pv.viewed_at FROM page_views pv{_sess_where}"
-                f"{' AND' if _sess_where else ' WHERE'} pv.visitor_key IS NOT NULL AND pv.visitor_key<>''",
-                _sess_params
-            ).fetchall()
             _vt = {}
-            for _r in _sess_rows:
-                _vk = rowval(_r, 0, "visitor_key")
-                _va = rowval(_r, 1, "viewed_at")
+            for _va, _vk, _ in period_rows:
                 if _vk:
                     _vt.setdefault(_vk, []).append(_va)
-            returning = sum(1 for _t in _vt.values() if count_sessions(_t) > 1)
+            returning = sum(1 for _t in _vt.values() if len(_t) > 1 and count_sessions(_t) > 1)
         except Exception:
             returning = 0
 
         try:
-            rows = conn.execute(f"SELECT pv.viewed_at AS viewed_at,pv.visitor_key AS visitor_key,pv.path AS path FROM page_views pv{where}", params).fetchall()
             drill_path = clean_path(drill_path) if drill_path else None
             buckets = {}
             visitor_buckets = {}
             drill_buckets = {}
             drill_visitor_buckets = {}
-            for row in rows:
-                raw = rowval(row, 0, "viewed_at")
+            for raw, visitor_key, row_path in period_rows:
                 try:
                     dt = raw if isinstance(raw, datetime) else datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
                 except ValueError:
@@ -514,10 +521,10 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
                 local = dt.astimezone(EASTERN)
                 key = _bucket_key(local, period)
                 buckets[key] = buckets.get(key, 0) + 1
-                visitor_buckets.setdefault(key, set()).add(str(rowval(row, 1, "visitor_key") or ""))
-                if drill_path and clean_path(rowval(row, 2, "path")) == drill_path:
+                visitor_buckets.setdefault(key, set()).add(str(visitor_key or ""))
+                if drill_path and clean_path(row_path) == drill_path:
                     drill_buckets[key] = drill_buckets.get(key, 0) + 1
-                    drill_visitor_buckets.setdefault(key, set()).add(str(rowval(row, 1, "visitor_key") or ""))
+                    drill_visitor_buckets.setdefault(key, set()).add(str(visitor_key or ""))
 
             bucket_keys = build_time_buckets(period, buckets, visitor_buckets)
             daily, chart_max, chart_ticks = _finalize_series([{
@@ -725,37 +732,44 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
         # dashboard count. Only aggregate location and month streaks leave
         # this function; visitor keys and IP addresses are never returned.
         regular_visitors = []
-        try:
-            _reg_start = (datetime.now(EASTERN) - timedelta(days=30)).isoformat()
-            _reg_rows = conn.execute(
-                'SELECT pv.visitor_key, pv.viewed_at FROM page_views pv'
-                ' WHERE pv.is_bot = 0 AND pv.viewed_at >= ?'
-                ' AND pv.visitor_key IS NOT NULL',
-                [_reg_start]
-            ).fetchall()
-            _recent_by_key = {}
-            for _r in _reg_rows:
-                _vk = str(rowval(_r, 0, 'visitor_key') or '').strip()
-                if _vk:
-                    _recent_by_key.setdefault(_vk, []).append(rowval(_r, 1, 'viewed_at'))
-            _regular_keys = {
-                _vk for _vk, _times in _recent_by_key.items()
-                if count_sessions(_times, 360) >= 4
-            }
-            regulars = len(_regular_keys)
-            if _regular_keys:
-                _marks = ','.join('?' for _ in _regular_keys)
-                _history_rows = conn.execute(
-                    'SELECT pv.visitor_key, pv.viewed_at, pv.country, pv.region FROM page_views pv'
-                    ' WHERE pv.is_bot = 0 AND pv.visitor_key IN (' + _marks + ')'
-                    ' ORDER BY pv.viewed_at',
-                    tuple(_regular_keys)
+        _cached_regulars = _REGULARS_CACHE.get("value")
+        if _cached_regulars and time.time() - _cached_regulars[0] < _REGULARS_TTL:
+            _, regulars, regular_visitors = _cached_regulars
+        else:
+            try:
+                _reg_start = (datetime.now(EASTERN) - timedelta(days=30)).isoformat()
+                _reg_rows = conn.execute(
+                    'SELECT pv.visitor_key, pv.viewed_at FROM page_views pv'
+                    ' WHERE pv.is_bot = 0 AND pv.viewed_at >= ?'
+                    ' AND pv.visitor_key IS NOT NULL',
+                    [_reg_start]
                 ).fetchall()
-                regular_visitors = _build_regular_visitors(_reg_rows, _history_rows)
-        except Exception as exc:
-            print('[analytics] regular visitor details failed: %s' % exc, flush=True)
-            regulars = 0
-            regular_visitors = []
+                _recent_by_key = {}
+                for _r in _reg_rows:
+                    _vk = str(rowval(_r, 0, 'visitor_key') or '').strip()
+                    if _vk:
+                        _recent_by_key.setdefault(_vk, []).append(rowval(_r, 1, 'viewed_at'))
+                _regular_keys = {
+                    _vk for _vk, _times in _recent_by_key.items()
+                    if count_sessions(_times, 360) >= 4
+                }
+                regulars = len(_regular_keys)
+                if _regular_keys:
+                    _marks = ','.join('?' for _ in _regular_keys)
+                    _history_rows = conn.execute(
+                        'SELECT pv.visitor_key, pv.viewed_at, pv.country, pv.region FROM page_views pv'
+                        ' WHERE pv.is_bot = 0 AND pv.visitor_key IN (' + _marks + ')'
+                        ' ORDER BY pv.viewed_at',
+                        tuple(_regular_keys)
+                    ).fetchall()
+                    regular_visitors = _build_regular_visitors(_reg_rows, _history_rows)
+            except Exception as exc:
+                print('[analytics] regular visitor details failed: %s' % exc, flush=True)
+                regulars = 0
+                regular_visitors = []
+                _rollback(conn)
+            else:
+                _REGULARS_CACHE["value"] = (time.time(), regulars, regular_visitors)
 
         # Store-specific analytics (each query isolated: one failure must not zero the rest)
         _store_where = " WHERE pv.is_bot = 0 AND pv.viewed_at >= ?" if start else " WHERE pv.is_bot = 0"
