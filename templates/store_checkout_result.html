@@ -25,7 +25,7 @@
         <p>{{ message }}</p>
         <p>If you were charged, please <a href="/contact">contact us</a> and we'll sort it out right away.</p>
         {% endif %}
-        <a class="store-button" href="/store">Back to the Bookstore</a>
+        {% if store_visible %}<a class="store-button" href="/store">Back to the Bookstore</a>{% else %}<a class="store-button" href="/">Back to Home</a>{% endif %}
     </div>
 </section>
 {% endblock %}
