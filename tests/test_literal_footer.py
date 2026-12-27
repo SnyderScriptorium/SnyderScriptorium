@@ -70,6 +70,7 @@ class LiteralFooterTests(unittest.TestCase):
                     self.assertEqual(r.data.count(b'https://bauval.org/22/'), 1,
                                      (route, headers))
                     self.assertIn(b'aria-label="Footer advertisement"', r.data, route)
+                    self.assertIn(b'reader-support.js', r.data, route)
                     self.assertNotIn(b'aria-label="Top advertisement"', r.data, route)
 
     def test_bookstore_pages_get_top_and_bottom_banners(self):
@@ -96,9 +97,9 @@ class LiteralFooterTests(unittest.TestCase):
         with app.test_client() as c:
             for route in ('/store/cart', '/store/checkout/cancel', '/store/unsubscribe',
                           '/admin/login', '/admin', '/kwsnyderwriting/login'):
-                self.assertNotIn(b'bauval.org',
-                                 c.get(route, base_url=self.host, headers=self.desktop).data,
-                                 route)
+                data = c.get(route, base_url=self.host, headers=self.desktop).data
+                self.assertNotIn(b'bauval.org', data, route)
+                self.assertNotIn(b'reader-support.js', data, route)
             self.assertNotIn(b'bauval.org', c.get('/', base_url='https://www.kwsnyderwriting.com', headers=self.desktop).data)
 
 

@@ -2,3 +2,6 @@
 .literal-banner-footer p { margin:0 0 7px; font:600 11px/1.25 system-ui,sans-serif; text-transform:uppercase; letter-spacing:.12em; }
 .literal-banner-footer iframe { display:block; margin:auto; border:0; max-width:100%; }
 @media (max-width:343px) { .site-shell>.literal-banner-footer { width:calc(100% + 24px); max-width:none; margin-inline:-12px; } }
+.reader-support-note { grid-column:1/-1; box-sizing:border-box; width:min(728px,100%); margin:36px auto 0; padding:14px 16px; border:1px solid #b39a72; background:#f7f1e6; color:#3f3128; text-align:center; font:15px/1.45 system-ui,sans-serif; }
+.reader-support-note p { margin:0 0 10px; }
+.reader-support-note button { min-height:40px; padding:8px 16px; border:1px solid #8a6a4a; background:#fffaf0; color:#3f3128; font:600 14px system-ui,sans-serif; cursor:pointer; }
