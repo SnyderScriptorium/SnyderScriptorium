@@ -1,7 +1,10 @@
 from datetime import datetime, timedelta
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
+import json
 import math
+import threading
+import time
 import re
 
 from flask import jsonify, render_template, request
@@ -1024,6 +1027,82 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
     finally:
         conn.close()
 
+# Long periods take 15-25 seconds to count on the live server, so their last
+# finished report is kept in the database and answered at once; a fresh count
+# runs in the background when the kept one is getting old.
+SAVED_PERIODS = {"7d", "30d", "90d", "1y", "all"}
+_SAVED_PREFIX = "analytics_saved:"
+_SAVED_MAX_AGE = 600  # seconds before a background recount
+_refreshing = {}
+_refresh_lock = threading.Lock()
+
+
+def _read_saved(period):
+    conn = None
+    try:
+        conn = get_db()
+        row = conn.execute("SELECT value FROM site_content WHERE key = ?", (_SAVED_PREFIX + period,)).fetchone()
+        return json.loads(rowval(row, 0, "value")) if row else None
+    except Exception as exc:
+        print("[analytics] saved report read failed: %s" % exc, flush=True)
+        return None
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def _count_and_save(period):
+    data = dict(report(period, 1, 1, None))
+    data["saved_at"] = time.time()
+    # A failed query shows up as zeros or blanks: never keep that over good numbers.
+    if not (data.get("total_views") and data.get("all_time_views") and data.get("sections")
+            and data.get("traffic_sources") and data.get("daily_views")):
+        return data
+    conn = None
+    try:
+        conn = get_db()
+        conn.execute(
+            "INSERT INTO site_content(key,value,updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            (_SAVED_PREFIX + period, json.dumps(data, default=str), datetime.now(EASTERN).isoformat()))
+        conn.commit()
+    except Exception as exc:
+        print("[analytics] saved report write failed: %s" % exc, flush=True)
+    finally:
+        if conn is not None:
+            conn.close()
+    return data
+
+
+def _refresh_in_background(period):
+    with _refresh_lock:
+        # One recount at a time per web process keeps the public site responsive.
+        if _refreshing:
+            return
+        _refreshing[period] = True
+
+    def work():
+        try:
+            _REPORT_CACHE.pop((period, 1, 1, ""), None)
+            _count_and_save(period)
+        except Exception as exc:
+            print("[analytics] background recount failed: %s" % exc, flush=True)
+        finally:
+            _refreshing.pop(period, None)
+
+    threading.Thread(target=work, daemon=True).start()
+
+
+def saved_report(period):
+    saved = _read_saved(period)
+    if saved is None:
+        return _count_and_save(period)
+    if time.time() - float(saved.get("saved_at") or 0) > _SAVED_MAX_AGE:
+        _refresh_in_background(period)
+        saved["refreshing"] = True
+    return saved
+
+
 def register(app):
     # Idempotent: wsgi import-time boot and gunicorn post_worker_init run
     # the same registration sequence on the same app object, so a second
@@ -1142,6 +1221,11 @@ def register(app):
     @app.get("/api/analytics-v3")
     @admin_required
     def analytics_api_v3():
+        period = normalize_period(request.args.get("period", "30d"))
+        if (period in SAVED_PERIODS and not request.args.get("drilldown")
+                and _safe_page(request.args.get("content_page")) == 1
+                and _safe_page(request.args.get("source_page")) == 1):
+            return jsonify(saved_report(period))
         return jsonify(report(
             request.args.get("period", "30d"), request.args.get("content_page", 1),
             request.args.get("source_page", 1), request.args.get("drilldown")))
