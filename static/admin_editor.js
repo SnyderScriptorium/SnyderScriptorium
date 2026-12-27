@@ -43,17 +43,48 @@
     return true;
   }
 
+  /* Tab types a real indent at the cursor. It is ordinary text (two wide
+     spaces), so it works on any line, including writing reopened from Drafts,
+     and it is saved and published like every other character. */
+  const INDENT='\u2003\u2003';
+  function textBeforeCaret(editor){
+    const s=window.getSelection();
+    if(!s||!s.rangeCount||!s.isCollapsed||!editor.contains(s.anchorNode)||s.anchorNode.nodeType!==Node.TEXT_NODE) return '';
+    return s.anchorNode.data.slice(0,s.anchorOffset);
+  }
+  function removeTypedIndent(editor){
+    if(!textBeforeCaret(editor).endsWith(INDENT)) return false;
+    const s=window.getSelection(),range=document.createRange();
+    range.setStart(s.anchorNode,s.anchorOffset-INDENT.length);
+    range.setEnd(s.anchorNode,s.anchorOffset);
+    s.removeAllRanges();s.addRange(range);
+    document.execCommand('delete',false,null);
+    remember(editor);
+    return true;
+  }
+
   function installKeyboardBehavior(editor){
     if(editor.dataset.snyderKeyboardFix==='1') return;
     editor.dataset.snyderKeyboardFix='1';
     editor.addEventListener('keydown',function(event){
-      if(event.key!=='Tab'||event.ctrlKey||event.metaKey||event.altKey) return;
+      if(event.ctrlKey||event.metaKey||event.altKey) return;
       if(!editor.contains(event.target)) return;
+      if(event.key==='Backspace'){
+        if(removeTypedIndent(editor)) event.preventDefault();
+        return;
+      }
+      if(event.key!=='Tab') return;
       event.preventDefault();
       event.stopPropagation();
+      if(event.shiftKey){
+        if(!removeTypedIndent(editor)) changeIndent(editor,-2);
+      } else {
+        const s=window.getSelection();
+        // Never type over highlighted words: indent in front of them.
+        if(s&&s.rangeCount&&!s.isCollapsed) s.collapseToStart();
+        document.execCommand('insertText',false,INDENT);
+      }
       remember(editor);
-      if(event.shiftKey) changeIndent(editor,-2);
-      else changeIndent(editor,2);
     },true);
   }
 
