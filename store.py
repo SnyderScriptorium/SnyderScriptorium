@@ -16,11 +16,15 @@ _store_request_schema_ready = False
 _store_request_schema_lock = threading.Lock()
 
 # --- Bookstore visibility -------------------------------------------------
-# The public storefront is live. Set STORE_VISIBLE to False to hide it again
-# (and comment out the nav link in base.html).
-# Admin routes (/admin/store, /api/store/admin/*) are intentionally NOT gated
-# so inventory can keep being managed while the storefront is hidden.
-STORE_VISIBLE = True
+# Public storefront switch. Turning this off removes the public shop while
+# preserving products, orders, admin inventory, and the code needed to restore it.
+STORE_VISIBLE = False
+
+
+@store_bp.app_context_processor
+def store_visibility_context():
+    return {'store_visible': STORE_VISIBLE}
+
 
 ALLOWED_STATUS = {"draft", "active", "archived"}
 ALLOWED_CONDITIONS = {"new", "used"}
@@ -104,17 +108,25 @@ def _store_under_maintenance():
 
 @store_bp.before_request
 def _store_maintenance_curtain():
-    path = request.path or ""
-    is_storefront = path == "/store" or path.startswith(("/store/", "/api/store/paypal", "/api/store/products"))
+    path = request.path or ''
+    is_storefront = path == '/store' or path.startswith((
+        '/store/', '/api/store/paypal', '/api/store/products', '/api/store/cart'
+    ))
     if not is_storefront:
         return None
     if require_admin():
-        return None  # the admin can peek behind the curtain
+        return None  # the admin can manage and preview inventory while it is hidden
+    if path in ('/store/unsubscribe', '/store/checkout/return', '/store/checkout/cancel'):
+        return None  # keep opt-outs and already-started PayPal flows working
+    if not STORE_VISIBLE:
+        if path.startswith('/api/'):
+            return jsonify({'error': 'Not found.'}), 404
+        return redirect(url_for('the_hearth'))
     if not _store_under_maintenance():
         return None
-    resp = make_response(render_template("store_maintenance.html"), 503)
-    resp.headers["Retry-After"] = "172800"
-    resp.headers["Cache-Control"] = "no-store"
+    resp = make_response(render_template('store_maintenance.html'), 503)
+    resp.headers['Retry-After'] = '172800'
+    resp.headers['Cache-Control'] = 'no-store'
     return resp
 
 
@@ -446,6 +458,8 @@ def _migrate_local_store_images(conn, limit=50):
 @store_bp.route("/store/image/<int:image_id>")
 def serve_store_image(image_id):
     """Serve a database-backed store image with a long immutable cache."""
+    if not STORE_VISIBLE:
+        abort(404)
     conn = get_db()
     try:
         row = conn.execute("SELECT data, mime FROM store_images WHERE id = ?", (image_id,)).fetchone()
@@ -905,6 +919,8 @@ def _render_public_store(section=None):
 
 @store_bp.route("/store/subscribe", methods=["POST"])
 def store_subscribe():
+    if not STORE_VISIBLE:
+        abort(404)
     email = (request.form.get("email") or "").strip().lower()
     if not email or "@" not in email:
         return jsonify({"ok": False, "error": "Please enter a valid email address."}), 400
@@ -952,29 +968,30 @@ def store_book(slug):
     return render_template("store_book.html", product=item, shipping_cents=shipping_cents(1))
 
 
-@store_bp.route("/sitemap.xml")
+@store_bp.route('/sitemap.xml')
 def sitemap():
-    """Search-engine sitemap: static pages plus every active book for sale."""
-    conn = get_db()
-    rows = active_products(conn)
-    conn.close()
+    """Search-engine sitemap: public pages plus books only while the shop is live."""
     urls = []
-    for endpoint in ("the_hearth", "about", "contact"):
+    for endpoint in ('the_hearth', 'about', 'contact'):
         urls.append(url_for(endpoint, _external=True))
-    urls.append(url_for("store.store_home", _external=True))
-    for row in rows:
-        item = public_dict(row)
-        if item.get("slug"):
-            urls.append(url_for("store.store_book", slug=item["slug"], _external=True))
+    if STORE_VISIBLE:
+        conn = get_db()
+        rows = active_products(conn)
+        conn.close()
+        urls.append(url_for('store.store_home', _external=True))
+        for row in rows:
+            item = public_dict(row)
+            if item.get('slug'):
+                urls.append(url_for('store.store_book', slug=item['slug'], _external=True))
     seen = set()
     unique = [u for u in urls if not (u in seen or seen.add(u))]
     lines = ['<?xml version="1.0" encoding="UTF-8"?>',
              '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     for u in unique:
-        lines.append("  <url><loc>%s</loc></url>" % xml_escape(u))
-    lines.append("</urlset>")
+        lines.append('  <url><loc>%s</loc></url>' % xml_escape(u))
+    lines.append('</urlset>')
     resp = make_response("\n".join(lines))
-    resp.headers["Content-Type"] = "application/xml"
+    resp.headers['Content-Type'] = 'application/xml'
     return resp
 
 
@@ -1023,7 +1040,7 @@ def admin_store_preview_book(slug):
 @store_bp.route("/api/store/products")
 def public_products():
     if not STORE_VISIBLE:
-        return redirect(url_for("the_hearth"))
+        return jsonify({'error': 'Not found.'}), 404
     conn = get_db()
     rows = conn.execute(
         "SELECT * FROM store_products WHERE status = 'active' AND (stock_quantity > 0 OR sale_type = 'repeat') ORDER BY LOWER(title), id"
@@ -1035,7 +1052,7 @@ def public_products():
 @store_bp.route("/api/store/products/<int:product_id>")
 def public_product(product_id):
     if not STORE_VISIBLE:
-        return redirect(url_for("the_hearth"))
+        return jsonify({'error': 'Not found.'}), 404
     conn = get_db()
     row = conn.execute(
         "SELECT * FROM store_products WHERE id = ? AND status = 'active'",
@@ -2135,8 +2152,6 @@ def _capture_paypal_order(conn, local_order_id, paypal_order_id):
 def paypal_checkout_return():
     """PayPal sends the buyer back here after approval. Capture the payment and
     show the thank-you page."""
-    if not STORE_VISIBLE:
-        abort(404)
     token = (request.args.get("token") or "").strip()
     conn = get_db()
     order = None
@@ -2188,8 +2203,6 @@ def paypal_checkout_return():
 @store_bp.route("/store/checkout/cancel")
 def paypal_checkout_cancel():
     """Buyer cancelled on PayPal's site — no charge was made."""
-    if not STORE_VISIBLE:
-        abort(404)
     token = (request.args.get("token") or "").strip()
     if token:
         conn = get_db()
@@ -2307,7 +2320,7 @@ def _cart_line_items(conn, cart):
 def store_cart_page():
     """The cart page itself; line items load from the cart API."""
     if not STORE_VISIBLE:
-        abort(404)
+        return redirect(url_for("the_hearth"))
     return render_template("store_cart.html")
 
 
