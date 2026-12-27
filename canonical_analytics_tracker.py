@@ -103,6 +103,12 @@ def _is_trackable_page(path):
         return False
     if path in ('/store/subscribe', '/store/unsubscribe'):
         return False
+    if path == '/store' or path.startswith('/store/'):
+        # While the Bookstore is pulled these addresses only redirect to the
+        # front page (which is counted itself), so they are not page views.
+        from store import STORE_VISIBLE
+        if not STORE_VISIBLE:
+            return False
     return True
 
 
