@@ -8,7 +8,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}The Snyder Scriptorium{% endblock %}</title>
-    <meta name="description" content="{% block meta_description %}Snyder Scriptorium — an antique, vintage, and new bookstore, and the writing of K.W. Snyder.{% endblock %}">
+    <meta name="description" content="{% block meta_description %}{% if store_visible %}Snyder Scriptorium — an antique, vintage, and new bookstore, and the writing of K.W. Snyder.{% else %}Journalism, book reviews, and writing by K.W. Snyder at The Snyder Scriptorium.{% endif %}{% endblock %}">
     <link rel="canonical" href="{% block canonical %}https://www.snyderscriptorium.com{{ request.path }}{% endblock %}">
     <meta name="msvalidate.01" content="EE8C52323B95F89C3DD6975EA6645F8F">
     <meta property="og:site_name" content="Snyder Scriptorium">
@@ -28,16 +28,16 @@
 </head>
 <body>
 
-{% if request.path.startswith('/store') %}<div class="shipping-banner" role="note">📦 Flat-Rate Shipping: Only <strong>$4.47</strong> + <strong>$0.75</strong> for each additional book!</div>{% endif %}
+{% if store_visible and request.path.startswith('/store') %}<div class="shipping-banner" role="note">📦 Flat-Rate Shipping: Only <strong>$4.47</strong> + <strong>$0.75</strong> for each additional book!</div>{% endif %}
 
 <a class="skip-to-content" href="#main-content">Skip to content</a>
 <div class="site-shell">
     <header class="hearth-masthead">
         <a class="hearth-wordmark" href="{{ url_for('the_hearth') }}">
-            <span class="hearth-imprint">Independent bookstore &amp; journal</span>
+            {% if store_visible %}<span class="hearth-imprint">Independent bookstore &amp; journal</span>{% endif %}
             <span>The Snyder Scriptorium</span>
         </a>
-        <a class="hearth-cart" href="{{ url_for('store.store_cart_page') }}">Cart <span class="store-cart-badge" id="storeCartCount" hidden></span></a>
+        {% if store_visible %}<a class="hearth-cart" href="{{ url_for('store.store_cart_page') }}">Cart <span class="store-cart-badge" id="storeCartCount" hidden></span></a>{% endif %}
     </header>
     {% if literal_top_banner %}
     <aside class="literal-banner-footer" aria-label="Top advertisement"
@@ -53,7 +53,7 @@
                 {% set on_store = request.path.startswith('/store') %}
                 {% set on_journal = request.path.startswith('/blog') %}
                 <a href="{{ url_for('the_hearth') }}"{% if request.endpoint == 'the_hearth' %} aria-current="page"{% endif %}>The Hearth</a>
-                <a href="{{ url_for('store.store_home') }}"{% if on_store %} aria-current="{{ 'page' if request.endpoint == 'store.store_home' else 'location' }}"{% endif %}>Bookstore</a>
+                {% if store_visible %}<a href="{{ url_for('store.store_home') }}"{% if on_store %} aria-current="{{ 'page' if request.endpoint == 'store.store_home' else 'location' }}"{% endif %}>Bookstore</a>{% endif %}
                 <a href="{{ url_for('the_blog') }}"{% if on_journal %} aria-current="{{ 'page' if request.endpoint == 'the_blog' else 'location' }}"{% endif %}>The Journal</a>
                 <a href="{{ url_for('journalism') }}"{% if request.endpoint == 'journalism' %} aria-current="page"{% endif %}>Journalism</a>
                 <a href="{{ url_for('services') }}"{% if request.endpoint == 'services' %} aria-current="page"{% endif %}>Writing Services</a>
@@ -62,8 +62,8 @@
                 <a href="{{ url_for('find_us') }}"{% if request.endpoint == 'find_us' %} aria-current="page"{% endif %}>Find Us</a>
                 {# Add Merch here once the shop is ready. Keep the existing URL intact. #}
             </nav>
-            <form class="hearth-search" action="{{ url_for('site_search') }}" method="get" role="search" aria-label="Search books and posts">
-                <label class="visually-hidden" for="hearth-search-input">Search books and posts</label>
+            <form class="hearth-search" action="{{ url_for('site_search') }}" method="get" role="search" aria-label="{% if store_visible %}Search books and posts{% else %}Search posts and pages{% endif %}">
+                <label class="visually-hidden" for="hearth-search-input">{% if store_visible %}Search books and posts{% else %}Search posts and pages{% endif %}</label>
                 <input id="hearth-search-input" type="search" name="q" placeholder="Search">
                 <button type="submit" aria-label="Search">&#8594;</button>
             </form>
@@ -99,6 +99,7 @@
   });
 })();
 </script>
+{% if store_visible %}
 <script>
 /* Keep the nav cart badge in sync with the session cart. */
 (function(){
@@ -123,6 +124,7 @@
   }
 })();
 </script>
+{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>
