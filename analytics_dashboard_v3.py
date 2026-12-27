@@ -6,7 +6,7 @@ import re
 
 from flask import jsonify, render_template, request
 from analytics_common import traffic_source_label
-from database import get_db
+from database import get_db, using_postgres
 from app import admin_required
 
 EASTERN = ZoneInfo("America/New_York")
@@ -181,14 +181,14 @@ def _month_range(start_index, end_index):
     return start_label + '-' + end_label
 
 
-def _build_regular_visitors(recent_rows, history_rows):
+def _build_regular_visitors(recent_rows, history_rows, known_keys=None):
     recent_by_key = {}
     for row in recent_rows:
         key = str(rowval(row, 0, 'visitor_key') or '').strip()
         viewed_at = rowval(row, 1, 'viewed_at')
         if key and viewed_at:
             recent_by_key.setdefault(key, []).append(viewed_at)
-    regular_keys = {
+    regular_keys = known_keys if known_keys is not None else {
         key for key, times in recent_by_key.items()
         if count_sessions(times, 360) >= 4
     }
@@ -429,6 +429,56 @@ def _safe_page(value, default=1):
         return default
 
 
+def _period_counts_pg(conn, period, where, params, drill_path=None):
+    """Totals, returning visitors and chart buckets, counted inside Postgres."""
+    who = "NULLIF(pv.visitor_key, '')"
+    head = conn.execute(
+        f"SELECT COUNT(*) AS n, COUNT(DISTINCT {who}) AS u FROM page_views pv{where}", params).fetchone()
+    back = conn.execute(
+        "SELECT COUNT(DISTINCT visitor_key) AS n FROM ("
+        " SELECT pv.visitor_key, pv.viewed_at - LAG(pv.viewed_at) OVER"
+        " (PARTITION BY pv.visitor_key ORDER BY pv.viewed_at) AS gap"
+        f" FROM page_views pv{where} AND pv.visitor_key <> '') g"
+        " WHERE gap > INTERVAL '30 minutes'", params).fetchone()
+    shape = {"day": 'YYYY-MM-DD"T"HH24":00"', "1y": "YYYY-MM"}.get(period, "YYYY-MM-DD")
+    local = f"to_char(pv.viewed_at AT TIME ZONE 'America/New_York', '{shape}')"
+
+    def series(extra="", extra_params=()):
+        rows = conn.execute(
+            f"SELECT {local} AS k, COUNT(*) AS n, COUNT(DISTINCT {who}) AS u"
+            f" FROM page_views pv{where}{extra} GROUP BY 1", list(params) + list(extra_params)).fetchall()
+        return ({r["k"]: int(r["n"]) for r in rows}, {r["k"]: int(r["u"]) for r in rows})
+
+    views, visitors = series()
+    drill_views, drill_visitors = {}, {}
+    if drill_path:
+        drill_views, drill_visitors = series(
+            " AND COALESCE(NULLIF(RTRIM(SPLIT_PART(pv.path, CHR(63), 1), '/'), ''), '/') = ?", [drill_path])
+    return int(head["n"]), int(head["u"]), int(back["n"]), views, visitors, drill_views, drill_visitors
+
+
+def _regular_keys_pg(conn, since):
+    """Visitor keys with 4+ sessions (six-hour gap) since the given time."""
+    rows = conn.execute(
+        "SELECT visitor_key FROM ("
+        " SELECT pv.visitor_key, pv.viewed_at - LAG(pv.viewed_at) OVER"
+        " (PARTITION BY pv.visitor_key ORDER BY pv.viewed_at) AS gap"
+        " FROM page_views pv WHERE pv.is_bot = 0 AND pv.viewed_at >= ? AND pv.visitor_key <> '') g"
+        " GROUP BY visitor_key HAVING 1 + COUNT(*) FILTER (WHERE gap > INTERVAL '6 hours') >= 4",
+        [since]).fetchall()
+    return {r["visitor_key"] for r in rows}
+
+
+def _regular_history_pg(conn, keys):
+    """One row per regular, month and place (latest view), not every view."""
+    marks = ",".join("?" for _ in keys)
+    return conn.execute(
+        "SELECT pv.visitor_key, MAX(pv.viewed_at) AS viewed_at, pv.country, pv.region FROM page_views pv"
+        " WHERE pv.is_bot = 0 AND pv.visitor_key IN (" + marks + ")"
+        " GROUP BY pv.visitor_key, date_trunc('month', pv.viewed_at), pv.country, pv.region",
+        tuple(keys)).fetchall()
+
+
 def report(period, content_page=1, source_page=1, drill_path=None):
     import time
     # Unvalidated int() here used to 500 on ?content_page=abc; validate first.
@@ -482,74 +532,98 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
     store_views = store_uniques = books_posted = books_sold = 0
     store_daily, store_books, store_paths = [], [], []
     try:
-        # One read of the period's rows feeds the totals, returning visitors
-        # and the chart, so long periods do not load the same rows four times.
-        try:
-            period_rows = [
-                (rowval(r, 0, "viewed_at"), rowval(r, 1, "visitor_key"), rowval(r, 2, "path"))
-                for r in conn.execute(f"SELECT pv.viewed_at AS viewed_at,pv.visitor_key AS visitor_key,pv.path AS path FROM page_views pv{where}", params).fetchall()
-            ]
-        except Exception as exc:
-            print("[analytics] period rows failed: %s" % exc, flush=True)
-            period_rows = []
-            _rollback(conn)
-        total = len(period_rows)
-        unique = len({r[1] for r in period_rows if r[1]})
-        # Returning visitors: distinct visitors with 2+ separate visit sessions in the period.
-        # A session ends after 30 min of inactivity. Leaving and coming back = returning.
-        try:
-            _vt = {}
-            for _va, _vk, _ in period_rows:
-                if _vk:
-                    _vt.setdefault(_vk, []).append(_va)
-            returning = sum(1 for _t in _vt.values() if len(_t) > 1 and count_sessions(_t) > 1)
-        except Exception:
-            returning = 0
-
-        try:
-            drill_path = clean_path(drill_path) if drill_path else None
-            buckets = {}
-            visitor_buckets = {}
-            drill_buckets = {}
-            drill_visitor_buckets = {}
-            for raw, visitor_key, row_path in period_rows:
-                try:
-                    dt = raw if isinstance(raw, datetime) else datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-                except ValueError:
-                    continue
-                if dt.tzinfo is None: dt = dt.replace(tzinfo=ZoneInfo("UTC"))
-                local = dt.astimezone(EASTERN)
-                key = _bucket_key(local, period)
-                buckets[key] = buckets.get(key, 0) + 1
-                visitor_buckets.setdefault(key, set()).add(str(visitor_key or ""))
-                if drill_path and clean_path(row_path) == drill_path:
-                    drill_buckets[key] = drill_buckets.get(key, 0) + 1
-                    drill_visitor_buckets.setdefault(key, set()).add(str(visitor_key or ""))
-
-            bucket_keys = build_time_buckets(period, buckets, visitor_buckets)
-            daily, chart_max, chart_ticks = _finalize_series([{
-                "day": key,
-                "views": buckets.get(key, 0),
-                "visitors": len(visitor_buckets.get(key, set()) - {""}),
-            } for key in bucket_keys], period)
-
-            if drill_path:
-                drill_items, drill_max, drill_ticks = _finalize_series([{
-                    "day": key,
-                    "views": drill_buckets.get(key, 0),
-                    "visitors": len(drill_visitor_buckets.get(key, set()) - {""}),
+        if using_postgres():
+            # The database does the counting: sending every view to the web
+            # process made the long periods time out on the live server.
+            try:
+                drill_path = clean_path(drill_path) if drill_path else None
+                total, unique, returning, buckets, visitor_buckets, drill_buckets, drill_visitor_buckets = _period_counts_pg(
+                    conn, period, where, params, drill_path)
+                bucket_keys = build_time_buckets(period, buckets, {})
+                daily, chart_max, chart_ticks = _finalize_series([{
+                    "day": key, "views": buckets.get(key, 0), "visitors": visitor_buckets.get(key, 0),
                 } for key in bucket_keys], period)
-                drilldown = {
-                    "path": drill_path,
-                    "daily": drill_items,
-                    "chart_max": drill_max,
-                    "chart_ticks": drill_ticks,
-                    "total_views": sum(item["views"] for item in drill_items),
-                }
-        except Exception:
-            daily = []
-            chart_max, chart_ticks = 1, [0, 1]
-            drilldown = None
+                if drill_path:
+                    drill_items, drill_max, drill_ticks = _finalize_series([{
+                        "day": key, "views": drill_buckets.get(key, 0), "visitors": drill_visitor_buckets.get(key, 0),
+                    } for key in bucket_keys], period)
+                    drilldown = {
+                        "path": drill_path, "daily": drill_items, "chart_max": drill_max,
+                        "chart_ticks": drill_ticks, "total_views": sum(item["views"] for item in drill_items),
+                    }
+            except Exception as exc:
+                print("[analytics] period counts failed: %s" % exc, flush=True)
+                _rollback(conn)
+                daily, chart_max, chart_ticks, drilldown = [], 1, [0, 1], None
+        else:
+            # One read of the period's rows feeds the totals, returning visitors
+            # and the chart, so long periods do not load the same rows four times.
+            try:
+                period_rows = [
+                    (rowval(r, 0, "viewed_at"), rowval(r, 1, "visitor_key"), rowval(r, 2, "path"))
+                    for r in conn.execute(f"SELECT pv.viewed_at AS viewed_at,pv.visitor_key AS visitor_key,pv.path AS path FROM page_views pv{where}", params).fetchall()
+                ]
+            except Exception as exc:
+                print("[analytics] period rows failed: %s" % exc, flush=True)
+                period_rows = []
+                _rollback(conn)
+            total = len(period_rows)
+            unique = len({r[1] for r in period_rows if r[1]})
+            # Returning visitors: distinct visitors with 2+ separate visit sessions in the period.
+            # A session ends after 30 min of inactivity. Leaving and coming back = returning.
+            try:
+                _vt = {}
+                for _va, _vk, _ in period_rows:
+                    if _vk:
+                        _vt.setdefault(_vk, []).append(_va)
+                returning = sum(1 for _t in _vt.values() if len(_t) > 1 and count_sessions(_t) > 1)
+            except Exception:
+                returning = 0
+
+            try:
+                drill_path = clean_path(drill_path) if drill_path else None
+                buckets = {}
+                visitor_buckets = {}
+                drill_buckets = {}
+                drill_visitor_buckets = {}
+                for raw, visitor_key, row_path in period_rows:
+                    try:
+                        dt = raw if isinstance(raw, datetime) else datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+                    except ValueError:
+                        continue
+                    if dt.tzinfo is None: dt = dt.replace(tzinfo=ZoneInfo("UTC"))
+                    local = dt.astimezone(EASTERN)
+                    key = _bucket_key(local, period)
+                    buckets[key] = buckets.get(key, 0) + 1
+                    visitor_buckets.setdefault(key, set()).add(str(visitor_key or ""))
+                    if drill_path and clean_path(row_path) == drill_path:
+                        drill_buckets[key] = drill_buckets.get(key, 0) + 1
+                        drill_visitor_buckets.setdefault(key, set()).add(str(visitor_key or ""))
+
+                bucket_keys = build_time_buckets(period, buckets, visitor_buckets)
+                daily, chart_max, chart_ticks = _finalize_series([{
+                    "day": key,
+                    "views": buckets.get(key, 0),
+                    "visitors": len(visitor_buckets.get(key, set()) - {""}),
+                } for key in bucket_keys], period)
+
+                if drill_path:
+                    drill_items, drill_max, drill_ticks = _finalize_series([{
+                        "day": key,
+                        "views": drill_buckets.get(key, 0),
+                        "visitors": len(drill_visitor_buckets.get(key, set()) - {""}),
+                    } for key in bucket_keys], period)
+                    drilldown = {
+                        "path": drill_path,
+                        "daily": drill_items,
+                        "chart_max": drill_max,
+                        "chart_ticks": drill_ticks,
+                        "total_views": sum(item["views"] for item in drill_items),
+                    }
+            except Exception:
+                daily = []
+                chart_max, chart_ticks = 1, [0, 1]
+                drilldown = None
 
         try:
             rows = conn.execute(f"""
@@ -738,31 +812,40 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
         else:
             try:
                 _reg_start = (datetime.now(EASTERN) - timedelta(days=30)).isoformat()
-                _reg_rows = conn.execute(
-                    'SELECT pv.visitor_key, pv.viewed_at FROM page_views pv'
-                    ' WHERE pv.is_bot = 0 AND pv.viewed_at >= ?'
-                    ' AND pv.visitor_key IS NOT NULL',
-                    [_reg_start]
-                ).fetchall()
-                _recent_by_key = {}
-                for _r in _reg_rows:
-                    _vk = str(rowval(_r, 0, 'visitor_key') or '').strip()
-                    if _vk:
-                        _recent_by_key.setdefault(_vk, []).append(rowval(_r, 1, 'viewed_at'))
-                _regular_keys = {
-                    _vk for _vk, _times in _recent_by_key.items()
-                    if count_sessions(_times, 360) >= 4
-                }
+                if using_postgres():
+                    _reg_rows = None
+                    _regular_keys = _regular_keys_pg(conn, _reg_start)
+                else:
+                    _reg_rows = conn.execute(
+                        'SELECT pv.visitor_key, pv.viewed_at FROM page_views pv'
+                        ' WHERE pv.is_bot = 0 AND pv.viewed_at >= ?'
+                        ' AND pv.visitor_key IS NOT NULL',
+                        [_reg_start]
+                    ).fetchall()
+                    _recent_by_key = {}
+                    for _r in _reg_rows:
+                        _vk = str(rowval(_r, 0, 'visitor_key') or '').strip()
+                        if _vk:
+                            _recent_by_key.setdefault(_vk, []).append(rowval(_r, 1, 'viewed_at'))
+                    _regular_keys = {
+                        _vk for _vk, _times in _recent_by_key.items()
+                        if count_sessions(_times, 360) >= 4
+                    }
                 regulars = len(_regular_keys)
                 if _regular_keys:
-                    _marks = ','.join('?' for _ in _regular_keys)
-                    _history_rows = conn.execute(
-                        'SELECT pv.visitor_key, pv.viewed_at, pv.country, pv.region FROM page_views pv'
-                        ' WHERE pv.is_bot = 0 AND pv.visitor_key IN (' + _marks + ')'
-                        ' ORDER BY pv.viewed_at',
-                        tuple(_regular_keys)
-                    ).fetchall()
-                    regular_visitors = _build_regular_visitors(_reg_rows, _history_rows)
+                    if using_postgres():
+                        _history_rows = _regular_history_pg(conn, _regular_keys)
+                        _regular_rows = [{"visitor_key": k, "viewed_at": _reg_start} for k in _regular_keys]
+                        regular_visitors = _build_regular_visitors(_regular_rows, _history_rows, _regular_keys)
+                    else:
+                        _marks = ','.join('?' for _ in _regular_keys)
+                        _history_rows = conn.execute(
+                            'SELECT pv.visitor_key, pv.viewed_at, pv.country, pv.region FROM page_views pv'
+                            ' WHERE pv.is_bot = 0 AND pv.visitor_key IN (' + _marks + ')'
+                            ' ORDER BY pv.viewed_at',
+                            tuple(_regular_keys)
+                        ).fetchall()
+                        regular_visitors = _build_regular_visitors(_reg_rows, _history_rows)
             except Exception as exc:
                 print('[analytics] regular visitor details failed: %s' % exc, flush=True)
                 regulars = 0
