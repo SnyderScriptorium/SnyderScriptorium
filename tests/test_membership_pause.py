@@ -11,6 +11,11 @@ import database
 _DB = tempfile.TemporaryDirectory()
 database.DATABASE = str(Path(_DB.name) / 'membership-pause.db')
 from wsgi import app
+import store as store_module
+
+# This suite tests the normal storefront behavior; the visibility-specific
+# suite flips the public flag off.
+store_module.STORE_VISIBLE = True
 
 
 class MembershipPauseTests(unittest.TestCase):
