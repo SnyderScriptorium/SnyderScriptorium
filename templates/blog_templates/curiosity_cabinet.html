@@ -20,7 +20,7 @@
   <div class="page-heading"><h1>Curiosity Cabinet</h1></div>
   <div class="cabinet-layout">
   <nav class="cabinet-menu" aria-label="Curiosity Cabinet categories">
-    {% for key, label in [(None, 'All'), ('environmental', 'Environmental'), ('miscellaneous', 'Miscellaneous')] %}
+    {% for key, label in [(None, 'All'), ('environmental', 'Environmental'), ('books', 'Books'), ('miscellaneous', 'Miscellaneous')] %}
     <a href="{{ url_for('curiosity_cabinet', topic=key) }}"{% if section == key %} aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
   </nav>
