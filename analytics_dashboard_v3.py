@@ -15,6 +15,12 @@ LABELS = {
     "/": "Home",
     "/about": "About",
     "/blog": "Blog",
+    "/index": "Home",
+    "/home": "Home",
+    "/blog/journalism": "Journalism",
+    "/services": "Services",
+    "/find-us": "Find Us",
+    "/search": "Search",
     "/blog/bookcurations": "Book Curations",
     "/blog/bookreviews": "Book Reviews",
     "/blog/curiosity_cabinet": "Curiosity Cabinet",
@@ -246,8 +252,39 @@ def label(path, typ, cat, title):
     if "/kwsnyderwriting/novel/" in path and "/chapter/" in path: return "Book Chapter"
     if "/kwsnyderwriting/novel/" in path: return "Novel"
     if str(cat) in {"site", "journal", "Journal"}:
-        return "K. W. Snyder Writing" if str(cat).lower() == "journal" else "Home"
+        return "K. W. Snyder Writing" if str(cat).lower() == "journal" else "Other pages"
     return CATEGORIES.get(str(cat), pretty_path(path))
+
+
+SECTION_PATHS = {
+    "/": "Home", "/index": "Home", "/home": "Home",
+    "/blog": "Blog", "/blog/journalism": "Journalism",
+    "/blog/bookcurations": "Book Curations", "/blog/bookreviews": "Book Reviews",
+    "/blog/curiosity_cabinet": "Curiosity Cabinet", "/blog/astrology": "Astrology",
+    "/about": "About", "/about-us": "About", "/contact": "Contact",
+    "/services": "Services", "/merch": "Merch", "/find-us": "Find Us", "/search": "Search",
+}
+
+
+def section_for(path, post_categories):
+    """Section a viewed address belongs to, worked out from the address itself
+    so older views are sorted correctly without rewriting any stored rows."""
+    path = clean_path(path)
+    if path in SECTION_PATHS:
+        return SECTION_PATHS[path]
+    if path == "/store" or path.startswith("/store/"):
+        return "Book Store"
+    if path.startswith("/kwsnyderwriting"):
+        return "K. W. Snyder Writing"
+    match = re.match(r"^/blog/post/(\d+)", path)
+    if match:
+        category = post_categories.get(int(match.group(1)))
+        if category is None:
+            return "Removed posts"
+        if category == "journalism":
+            return "Journalism"
+        return CATEGORIES.get(category, "Blog")
+    return "Other pages"
 
 
 # Posts removed before their titles were saved on delete/unpublish.
@@ -523,6 +560,7 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
     drilldown = None
     content_page_items, content_pages, content_total = [], 1, 0
     all_post_views = []
+    sections = []
     traffic_sources, source_page_items = [], []
     countries, us_states = [], []
     source_pages, source_total = 1, 0
@@ -644,6 +682,11 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
 
             content = []
             post_titles = post_titles_for(conn, [clean_path(rowval(row, 0, "path")) for row in rows])
+            post_categories = {
+                int(rowval(r, 0, "id")): str(rowval(r, 1, "category") or "")
+                for r in conn.execute("SELECT id, category FROM published_posts").fetchall()
+            }
+            section_totals = {}
             for row in rows:
                 path = clean_path(rowval(row, 0, "path")); typ = rowval(row, 1, "page_type")
                 cat = rowval(row, 3, "category"); title = rowval(row, 4, "title"); effective = typ
@@ -651,14 +694,18 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
                 elif path.startswith("/kwsnyderwriting/post/"): effective = "member_post"
                 elif "/kwsnyderwriting/novel/" in path and "/chapter/" in path: effective = "chapter"
                 elif "/kwsnyderwriting/novel/" in path: effective = "novel"
+                section = section_for(path, post_categories)
+                section_totals[section] = section_totals.get(section, 0) + int(rowval(row, 5, "views") or 0)
                 content.append({
                     "title": label(path, effective, cat, post_titles.get(path) or title),
-                    "category": CATEGORIES.get(cat, "K. W. Snyder Writing" if str(cat).lower() == "journal" else (cat or LABELS.get(path, "Home"))),
+                    "category": section,
                     "content_type": effective,
                     "views": int(rowval(row, 5, "views") or 0),
                     "unique_visitors": int(rowval(row, 6, "unique_visitors") or 0),
                     "path": path,
                 })
+            sections = [{"section": n, "views": v} for n, v in
+                        sorted(section_totals.items(), key=lambda x: (-x[1], x[0]))]
             # One row per displayed title: merge rows that show the same title
             # (e.g. "/" vs "/home", or legacy reclassifications, used to repeat "Home").
             # The highest-traffic row's path is kept so per-post drilldown still works.
@@ -958,7 +1005,7 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
             "unique_visitors": unique, "returning_visitors": returning, "regulars": regulars, "regular_visitors": regular_visitors,
             "all_time_views": all_time, "daily_views": daily,
             "published_in_period": published_in_period, "chapters_in_period": chapters_in_period,
-            "chart_max": chart_max, "chart_ticks": chart_ticks, "drilldown": drilldown, "content_views": content_page_items, "post_views": all_post_views,
+            "chart_max": chart_max, "chart_ticks": chart_ticks, "drilldown": drilldown, "content_views": content_page_items, "post_views": all_post_views, "sections": sections,
             "content_pagination": {"page": content_page, "pages": content_pages, "total": content_total},
             "traffic_sources": traffic_sources, "source_details": source_page_items,
             "countries": countries, "us_states": us_states,
