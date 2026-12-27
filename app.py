@@ -476,7 +476,7 @@ def the_blog():
     return render_template("blog_templates/theblog.html")
 
 
-CABINET_SECTIONS = ("environmental", "miscellaneous")
+CABINET_SECTIONS = ("environmental", "books", "miscellaneous")
 
 
 def cabinet_section_value(value, fallback="miscellaneous"):
