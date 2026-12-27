@@ -1,20 +1,20 @@
 {% extends "base.html" %}
 {% block title %}The Hearth | The Snyder Scriptorium{% endblock %}
-{% block meta_description %}Browse new, used, vintage, and antique books at the Snyder Scriptorium, an independent bookstore and the home of K.W. Snyder's journal and writing.{% endblock %}
+{% block meta_description %}{% if store_visible %}Browse new, used, vintage, and antique books at the Snyder Scriptorium, an independent bookstore and the home of K.W. Snyder's journal and writing.{% else %}Journalism, book reviews, and writing by K.W. Snyder at The Snyder Scriptorium.{% endif %}{% endblock %}
 {% block content %}
 <section class="hearth-hero-panel" aria-labelledby="hearth-heading">
     <div class="hearth-hero-copy">
         <p class="hearth-imprint">Welcome to The Hearth</p>
-        <h1 id="hearth-heading">A place for books and the stories around them.</h1>
-        <p>Browse new, used, vintage, and antique books, or settle in with journalism, book reviews, and writing from K.W. Snyder.</p>
+        <h1 id="hearth-heading">{% if store_visible %}A place for books and the stories around them.{% else %}A home for journalism, book reviews, and writing.{% endif %}</h1>
+        <p>{% if store_visible %}Browse new, used, vintage, and antique books, or settle in with journalism, book reviews, and writing from K.W. Snyder.{% else %}Explore reporting, book reviews, and other writing by K.W. Snyder.{% endif %}</p>
         <div class="hearth-actions">
-            <a class="hearth-button" href="{{ url_for('store.store_home') }}">Browse books</a>
+            {% if store_visible %}<a class="hearth-button" href="{{ url_for('store.store_home') }}">Browse books</a>{% endif %}
             <a class="hearth-button hearth-button-outline" href="{{ url_for('the_blog') }}">Read the Journal</a>
         </div>
     </div>
     <img class="hearth-hero-image" src="{{ url_for('static', filename='Home_library_PIc.png') }}" alt="" width="728" height="408" fetchpriority="high">
 </section>
-{% if shelf_books %}
+{% if store_visible and shelf_books %}
 <section class="hearth-home-section" aria-labelledby="shelf-heading">
     <div class="hearth-section-head">
         <div><p class="hearth-imprint">From the bookstore</p><h2 id="shelf-heading">On the shelf</h2></div>
@@ -50,6 +50,7 @@
 <section class="hearth-home-section hearth-writing hearth-writing--single" aria-labelledby="writing-services-heading">
     <div><p class="hearth-imprint">Work with K.W. Snyder</p><h2 id="writing-services-heading">Writing Services</h2><p>Personal letters, copywriting, content creation, and technical writing.</p><a href="{{ url_for('services') }}">See writing services <span aria-hidden="true">&#8594;</span></a></div>
 </section>
+{% if store_visible %}
 <section class="hearth-home-section hearth-news" aria-labelledby="news-heading">
     <div><p class="hearth-imprint">Keep in touch</p><h2 id="news-heading">New books &amp; new posts</h2><p>Get email updates when there's something new, or <a href="{{ url_for('find_us') }}">find us in person</a>.</p></div>
     <form id="hearth-subscribe" action="{{ url_for('store.store_subscribe') }}" method="post">
@@ -58,6 +59,7 @@
         <p id="hearth-subscribe-status" role="status"></p>
     </form>
 </section>
+{% endif %}
 <p class="hearth-count" id="hearth-visitor-count" hidden></p>
 {% endblock %}
 {% block scripts %}

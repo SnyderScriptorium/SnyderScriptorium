@@ -140,6 +140,93 @@ def count_sessions(view_times, gap_minutes=30):
             sessions += 1
     return sessions
 
+def _month_label(index):
+    year, month_zero = divmod(int(index), 12)
+    return datetime(year, month_zero + 1, 1).strftime('%b %Y')
+
+
+def _longest_month_streak(month_indexes):
+    ordered = sorted(set(int(value) for value in month_indexes))
+    if not ordered:
+        return 0, None, None
+    run_start = run_end = ordered[0]
+    best_start = best_end = ordered[0]
+    for value in ordered[1:]:
+        if value == run_end + 1:
+            run_end = value
+            continue
+        run_length = run_end - run_start + 1
+        best_length = best_end - best_start + 1
+        if run_length > best_length or (run_length == best_length and run_end > best_end):
+            best_start, best_end = run_start, run_end
+        run_start = run_end = value
+    run_length = run_end - run_start + 1
+    best_length = best_end - best_start + 1
+    if run_length > best_length or (run_length == best_length and run_end > best_end):
+        best_start, best_end = run_start, run_end
+    return best_end - best_start + 1, best_start, best_end
+
+
+def _month_range(start_index, end_index):
+    if start_index is None or end_index is None:
+        return ''
+    start_label = _month_label(start_index)
+    end_label = _month_label(end_index)
+    start_year = start_index // 12
+    end_year = end_index // 12
+    if start_index == end_index:
+        return start_label
+    if start_year == end_year:
+        return start_label.split()[0] + '-' + end_label
+    return start_label + '-' + end_label
+
+
+def _build_regular_visitors(recent_rows, history_rows):
+    recent_by_key = {}
+    for row in recent_rows:
+        key = str(rowval(row, 0, 'visitor_key') or '').strip()
+        viewed_at = rowval(row, 1, 'viewed_at')
+        if key and viewed_at:
+            recent_by_key.setdefault(key, []).append(viewed_at)
+    regular_keys = {
+        key for key, times in recent_by_key.items()
+        if count_sessions(times, 360) >= 4
+    }
+    history_by_key = {}
+    for row in history_rows:
+        key = str(rowval(row, 0, 'visitor_key') or '').strip()
+        if key not in regular_keys:
+            continue
+        dt = _parse_view_time(rowval(row, 1, 'viewed_at'))
+        if dt is None:
+            continue
+        country = str(rowval(row, 2, 'country') or '').strip().upper()
+        region = str(rowval(row, 3, 'region') or '').strip().upper()
+        history_by_key.setdefault(key, []).append((dt, country, region))
+
+    result = []
+    for key in regular_keys:
+        visits = history_by_key.get(key, [])
+        visits.sort(key=lambda item: item[0])
+        month_indexes = {dt.year * 12 + dt.month - 1 for dt, _, _ in visits}
+        streak_length, streak_start, streak_end = _longest_month_streak(month_indexes)
+        latest_place = next(
+            ((country, region) for _, country, region in reversed(visits) if country or region),
+            ('', ''),
+        )
+        country, region = latest_place
+        result.append({
+            'country': country,
+            'region': region if country == 'US' else '',
+            'longest_month_streak': streak_length,
+            'streak_range': _month_range(streak_start, streak_end),
+        })
+    result.sort(key=lambda item: (
+        -item['longest_month_streak'], item['country'], item['region'], item['streak_range']
+    ))
+    return result
+
+
 def clean_path(path):
     value = str(path or "").split("?", 1)[0].rstrip("/")
     return value or "/"
@@ -386,7 +473,7 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
             total = int(rowval(conn.execute(f"SELECT COUNT(*) AS total FROM page_views pv{where}", params).fetchone(), 0, "total") or 0)
             unique = int(rowval(conn.execute(
                 f"SELECT COUNT(DISTINCT pv.visitor_key) AS unique_visitors FROM page_views pv{where}"
-                f"{' AND' if where else ' WHERE'} pv.visitor_key IS NOT NULL AND pv.visitor_key<>''", params
+                ' AND pv.visitor_key IS NOT NULL',
             ).fetchone(), 0, "unique_visitors") or 0)
         except Exception:
             total = unique = 0
@@ -632,23 +719,43 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
         except Exception:
             pass
 
-        # Regulars: 4+ separate sessions in last 30 days. Always 30-day window.
+        # Regulars are anonymous browser visitor keys with at least four
+        # separate sessions in the rolling 30-day window. A session starts
+        # again after six hours without a page view, matching the existing
+        # dashboard count. Only aggregate location and month streaks leave
+        # this function; visitor keys and IP addresses are never returned.
+        regular_visitors = []
         try:
             _reg_start = (datetime.now(EASTERN) - timedelta(days=30)).isoformat()
             _reg_rows = conn.execute(
-                "SELECT pv.visitor_key, pv.viewed_at FROM page_views pv"
-                " WHERE pv.is_bot = 0 AND pv.viewed_at >= ? AND pv.visitor_key IS NOT NULL AND pv.visitor_key<>''",
+                'SELECT pv.visitor_key, pv.viewed_at FROM page_views pv'
+                ' WHERE pv.is_bot = 0 AND pv.viewed_at >= ?'
+                ' AND pv.visitor_key IS NOT NULL',
                 [_reg_start]
             ).fetchall()
-            _rt = {}
+            _recent_by_key = {}
             for _r in _reg_rows:
-                _vk = rowval(_r, 0, "visitor_key")
-                _va = rowval(_r, 1, "viewed_at")
+                _vk = str(rowval(_r, 0, 'visitor_key') or '').strip()
                 if _vk:
-                    _rt.setdefault(_vk, []).append(_va)
-            regulars = sum(1 for _t in _rt.values() if count_sessions(_t, 360) >= 4)
-        except Exception:
+                    _recent_by_key.setdefault(_vk, []).append(rowval(_r, 1, 'viewed_at'))
+            _regular_keys = {
+                _vk for _vk, _times in _recent_by_key.items()
+                if count_sessions(_times, 360) >= 4
+            }
+            regulars = len(_regular_keys)
+            if _regular_keys:
+                _marks = ','.join('?' for _ in _regular_keys)
+                _history_rows = conn.execute(
+                    'SELECT pv.visitor_key, pv.viewed_at, pv.country, pv.region FROM page_views pv'
+                    ' WHERE pv.is_bot = 0 AND pv.visitor_key IN (' + _marks + ')'
+                    ' ORDER BY pv.viewed_at',
+                    tuple(_regular_keys)
+                ).fetchall()
+                regular_visitors = _build_regular_visitors(_reg_rows, _history_rows)
+        except Exception as exc:
+            print('[analytics] regular visitor details failed: %s' % exc, flush=True)
             regulars = 0
+            regular_visitors = []
 
         # Store-specific analytics (each query isolated: one failure must not zero the rest)
         _store_where = " WHERE pv.is_bot = 0 AND pv.viewed_at >= ?" if start else " WHERE pv.is_bot = 0"
@@ -751,7 +858,7 @@ def _report_uncached(period, content_page=1, source_page=1, drill_path=None):
 
         return {
             "period": period, "total_views": total, "total_views_today": total if period == "day" else None,
-            "unique_visitors": unique, "returning_visitors": returning, "regulars": regulars,
+            "unique_visitors": unique, "returning_visitors": returning, "regulars": regulars, "regular_visitors": regular_visitors,
             "all_time_views": all_time, "daily_views": daily,
             "published_in_period": published_in_period, "chapters_in_period": chapters_in_period,
             "chart_max": chart_max, "chart_ticks": chart_ticks, "drilldown": drilldown, "content_views": content_page_items, "post_views": all_post_views,

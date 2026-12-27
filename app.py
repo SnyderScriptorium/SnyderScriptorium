@@ -314,6 +314,9 @@ def route_kw_domain():
 
 @app.route("/")
 def the_hearth():
+    from store import STORE_VISIBLE
+    if not STORE_VISIBLE:
+        return render_template("index.html", shelf_books=[], store_visible=False)
     # Featured shelf: K_W.'s picks (Oct 28, 2026). In Five Years is not
     # stocked yet, so Suitable for Hanging holds its slot until it arrives.
     shelf_books = []
@@ -388,6 +391,7 @@ _SITE_PAGES = [
 
 @app.route("/search")
 def site_search():
+    from store import STORE_VISIBLE
     q = (request.args.get("q") or "").strip()
     post_results = []
     book_results = []
@@ -398,6 +402,8 @@ def site_search():
     if words:
         # --- site pages: match any word in the title or keywords ---
         for p in _SITE_PAGES:
+            if not STORE_VISIBLE and p["url"].startswith("/store"):
+                continue
             if p["url"] == "/kwsnyderwriting" and not writing_library_published():
                 continue
             hay = (p["title"] + " " + p["keywords"]).lower()
@@ -432,27 +438,28 @@ def site_search():
         except Exception:
             post_rows = []
         post_results = [dict(r) for r in post_rows]
-        # --- store books: match any word in title/author/description/publisher ---
-        bors, bparams = [], []
-        bscore, bsparams = [], []
-        for w in words:
-            pat = "%" + w + "%"
-            bors.append("(title {o} ? OR author {o} ? OR description {o} ? OR publisher {o} ?)".format(o=op))
-            bparams.extend([pat, pat, pat, pat])
-            bscore.append("(CASE WHEN title {o} ? THEN 2 ELSE 0 END)".format(o=op))
-            bsparams.append(pat)
-            bscore.append("(CASE WHEN author {o} ? OR description {o} ? OR publisher {o} ? THEN 1 ELSE 0 END)".format(o=op))
-            bsparams.extend([pat, pat, pat])
-        try:
-            book_rows = conn.execute(
-                "SELECT id, title, slug, author, price_cents, (" + "+".join(bscore) + ") AS relevance "
-                "FROM store_products WHERE status = 'active' AND (" + " OR ".join(bors) + ") "
-                "ORDER BY relevance DESC, title LIMIT 20",
-                bsparams + bparams,
-            ).fetchall()
-            book_results = [dict(r) for r in book_rows]
-        except Exception:
-            book_results = []
+        if STORE_VISIBLE:
+            # --- store books: match any word in title/author/description/publisher ---
+            bors, bparams = [], []
+            bscore, bsparams = [], []
+            for w in words:
+                pat = "%" + w + "%"
+                bors.append("(title {o} ? OR author {o} ? OR description {o} ? OR publisher {o} ?)".format(o=op))
+                bparams.extend([pat, pat, pat, pat])
+                bscore.append("(CASE WHEN title {o} ? THEN 2 ELSE 0 END)".format(o=op))
+                bsparams.append(pat)
+                bscore.append("(CASE WHEN author {o} ? OR description {o} ? OR publisher {o} ? THEN 1 ELSE 0 END)".format(o=op))
+                bsparams.extend([pat, pat, pat])
+            try:
+                book_rows = conn.execute(
+                    "SELECT id, title, slug, author, price_cents, (" + "+".join(bscore) + ") AS relevance "
+                    "FROM store_products WHERE status = 'active' AND (" + " OR ".join(bors) + ") "
+                    "ORDER BY relevance DESC, title LIMIT 20",
+                    bsparams + bparams,
+                ).fetchall()
+                book_results = [dict(r) for r in book_rows]
+            except Exception:
+                book_results = []
         conn.close()
     return render_template("search.html", q=q, posts=post_results, books=book_results, pages=page_results)
 
@@ -1987,4 +1994,3 @@ def scriptsmith_beta():
 if __name__ == "__main__":
     init_db()
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
-
