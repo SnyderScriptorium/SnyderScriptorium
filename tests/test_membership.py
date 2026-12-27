@@ -52,7 +52,12 @@ register_analytics(app)
 import inbox_admin_routes  # noqa: F401  (registers blocked-member bounce)
 # Templates reference the storefront blueprint (base.html nav), so it must
 # exist for page renders, exactly as wsgi.py registers it in production.
+import store as store_module
 from store import store_bp, ensure_store_tables
+
+# Existing storefront tests exercise the live-store mode; dedicated visibility
+# tests temporarily flip this flag off and restore it afterward.
+store_module.STORE_VISIBLE = True
 
 if "store" not in app.blueprints:
     app.register_blueprint(store_bp)
