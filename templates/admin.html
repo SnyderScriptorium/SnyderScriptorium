@@ -316,6 +316,7 @@ function renderPlaces(id,rows,kind){const el=document.getElementById(id);if(!el)
 function renderRegularVisitors(rows,total){
   const el=document.getElementById('analyticsRegulars');
   if(!el)return;
+  const wasOpen=new Set(Array.from(el.querySelectorAll('details[open]')).map(function(d){return d.dataset.streak}));
   el.replaceChildren();
   if(!Array.isArray(rows)||rows.length===0){
     const empty=document.createElement('p');
@@ -324,39 +325,65 @@ function renderRegularVisitors(rows,total){
     el.appendChild(empty);
     return;
   }
-  rows.forEach(function(x,i){
-    const card=document.createElement('div');
-    card.className='card regular-visitor-card';
-    card.style.padding='10px 12px';
-    card.style.alignItems='flex-start';
-    card.style.flexWrap='wrap';
-    card.style.gap='8px';
-    const details=document.createElement('div');
-    details.style.minWidth='0';
-    const label=document.createElement('strong');
-    label.textContent='Regular visitor '+(i+1);
-    const place=document.createElement('div');
-    place.className='note';
-    place.style.fontStyle='normal';
-    place.style.overflowWrap='anywhere';
-    const countryCode=String(x.country||'').toUpperCase();
-    const regionCode=String(x.region||'').toUpperCase();
-    let location='Location not recorded yet';
-    if(countryCode){
-      const country=placeName(countryCode,'country');
-      location=countryCode==='US'&&regionCode?placeName(regionCode,'state')+', '+country:country;
-    }
-    place.textContent=location;
-    details.append(label,place);
-    const streak=document.createElement('div');
-    streak.style.marginLeft='auto';
-    streak.style.textAlign='right';
-    streak.style.fontSize='.9rem';
-    streak.style.maxWidth='100%';
-    const count=Math.max(0,Number(x.longest_month_streak)||0);
-    streak.textContent=count?count+' consecutive '+(count===1?'month':'months')+(x.streak_range?' · '+x.streak_range:''):'No streak data yet';
-    card.append(details,streak);
-    el.appendChild(card);
+  const visitors=function(n){return n+' '+(n===1?'visitor':'visitors')};
+  const groups=new Map();
+  rows.forEach(function(x){
+    const months=Math.max(0,Number(x.longest_month_streak)||0);
+    if(!groups.has(months))groups.set(months,[]);
+    groups.get(months).push(x);
+  });
+  Array.from(groups.keys()).sort(function(a,b){return b-a}).forEach(function(months){
+    const list=groups.get(months);
+    const box=document.createElement('details');
+    box.className='card regular-visitor-card';
+    box.style.display='block';
+    box.style.padding='10px 12px';
+    box.dataset.streak=String(months);
+    box.open=wasOpen.has(String(months));
+    const head=document.createElement('summary');
+    head.style.cursor='pointer';
+    const title=document.createElement('strong');
+    title.textContent=(months?months+' consecutive '+(months===1?'month':'months'):'No streak data yet')+': '+visitors(list.length);
+    head.appendChild(title);
+    const ranges=new Set(list.map(function(x){return x.streak_range||''}));
+    const sub=document.createElement('div');
+    sub.className='note';
+    sub.style.fontStyle='normal';
+    sub.textContent=(ranges.size===1&&list[0].streak_range?list[0].streak_range+' \u00b7 ':'')+'Tap for locations';
+    head.appendChild(sub);
+    box.appendChild(head);
+    const places=new Map();
+    list.forEach(function(x){
+      const countryCode=String(x.country||'').toUpperCase();
+      const regionCode=String(x.region||'').toUpperCase();
+      let location='';
+      if(countryCode){
+        const country=placeName(countryCode,'country');
+        location=countryCode==='US'&&regionCode?placeName(regionCode,'state')+', '+country:country;
+      }
+      places.set(location,(places.get(location)||0)+1);
+    });
+    Array.from(places.entries()).sort(function(a,b){
+      return (!a[0])-(!b[0])||b[1]-a[1]||a[0].localeCompare(b[0]);
+    }).forEach(function(entry){
+      const line=document.createElement('div');
+      line.style.display='flex';
+      line.style.justifyContent='space-between';
+      line.style.gap='8px';
+      line.style.borderTop='1px solid var(--line)';
+      line.style.padding='6px 0';
+      line.style.marginTop='6px';
+      const name=document.createElement('span');
+      name.style.minWidth='0';
+      name.style.overflowWrap='anywhere';
+      name.textContent=entry[0]||'Location not recorded yet';
+      const n=document.createElement('span');
+      n.style.whiteSpace='nowrap';
+      n.textContent=visitors(entry[1]);
+      line.append(name,n);
+      box.appendChild(line);
+    });
+    el.appendChild(box);
   });
   if(Number(total)>rows.length){const note=document.createElement('p');note.className='note';note.textContent='Details are available for '+rows.length+' of '+Number(total)+' regular visitors.';el.appendChild(note)}
 }
