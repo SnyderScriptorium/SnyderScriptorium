@@ -199,24 +199,34 @@ def register(app):
         if is_spam_referrer(referrer):
             return None
         utm_source = (request.args.get('utm_source') or '').strip()[:64]
+        # Written only after the response is known, so addresses that do
+        # not exist (404 probes, typos, dead links) are never counted.
+        g.pending_page_view = (path, page_type, content_id, category, visitor_key, referrer, _source(referrer, utm_source), user_agent[:300], *geo_lookup(_client_ip()))
+
+    @app.after_request
+    def canonical_analytics_record_view(response):
+        row = g.pop('pending_page_view', None)
+        if row is None or response.status_code in (404, 410):
+            return response
         conn = None
         try:
             conn = get_db()
             conn.execute(
                 'INSERT INTO page_views(path,page_type,content_id,category,visitor_key,referrer,traffic_source,classified,user_agent,is_bot,country,region) VALUES (?,?,?,?,?,?,?,1,?,0,?,?)',
-                (path, page_type, content_id, category, visitor_key, referrer, _source(referrer, utm_source), user_agent[:300], *geo_lookup(_client_ip())),
+                row,
             )
             conn.commit()
         except Exception as exc:
             # Analytics must never break the page — but log it so a
             # silently-broken tracker is visible in Render logs.
-            _log_tracker_failure("page_view insert for %s" % path, exc)
+            _log_tracker_failure("page_view insert for %s" % row[0], exc)
         finally:
             if conn:
                 try:
                     conn.close()
                 except Exception:
                     pass
+        return response
 
     @app.after_request
     def canonical_analytics_member_reads(response):
