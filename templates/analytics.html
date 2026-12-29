@@ -226,7 +226,7 @@
       <div class="subscriber-card"><div class="number">{{ subscription_activity.new|default(0) }}</div><div class="label">New Subscriptions — Period</div></div>
       <div class="subscriber-card"><div class="number">{{ subscription_activity.cancelled_or_expired|default(0) }}</div><div class="label">Cancelled / Expired — Period</div></div>
     </div>
-    <p><a class="back" href="{{ url_for('subscriber_dashboard') }}">Open Subscriber Dashboard →</a></p>
+    
   {% endif %}
 
   <a class="back" href="{{ url_for('admin_dashboard') }}">← Back to Control Panel</a>
