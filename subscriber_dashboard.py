@@ -15,6 +15,9 @@ def register_subscriber_dashboard(app):
         from app import require_admin
         if not require_admin():
             return redirect(url_for('admin_login_page'))
+        # Retired Dec 2026: no more subscriptions. Data is kept; delete the
+        # next line to bring the dashboard back.
+        return redirect('/admin')
         conn = get_db()
         try:
             rows = conn.execute('''SELECT m.email, m.date_created, m.subscription_status,
