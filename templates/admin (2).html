@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Scriptorium Control Panel</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#5C4033">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Scriptorium Admin">
+<link rel="apple-touch-icon" href="/static/pwa/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Arimo:400,700,400i,700i|Carlito:400,700,400i,700i|Questrial|Montserrat:400,700,400i,700i|Nunito:400,700,400i,700i|Oswald:400,700|Anton|Comic+Neue:400,700,400i,700i|Tinos:400,700,400i,700i|Caladea:400,700,400i,700i|Gelasio:400,700,400i,700i|Merriweather:400,700,400i,700i|EB+Garamond:400,700,400i,700i|Cormorant+Garamond:400,500,600,700,400i,700i|Libre+Baskerville:400,700,400i|Bodoni+Moda:400,700,400i,700i|Playfair+Display:400,700,400i,700i|Cousine:400,700,400i,700i|Special+Elite|Cinzel:400,700|IM+Fell+English:400,400i|UnifrakturMaguntia|Great+Vibes|Dancing+Script:400,700|Caveat:400,700|Pacifico|Lobster&display=swap">
+<style>
+:root{--ivory:#F7F1E6;--paper:#FFFDF8;--camel:#D9C79E;--camel2:#E8D9B5;--ink:#24333B;--brown:#5C4033;--line:#C9B78F;--muted:#6F6257;--danger:#8B3F3F;--accent:#75695D}
+*{box-sizing:border-box}html{scroll-behavior:auto}body{margin:0;padding:20px;overscroll-behavior-y:none;background:var(--camel2);color:var(--ink);font-family:"Playfair Display",Georgia,serif;line-height:1.6}.shell{max-width:1150px;margin:auto}.brand{display:flex;align-items:center;gap:16px;margin:0 0 18px}.brand h1{margin:0;color:var(--brown);font-weight:400}.panel{background:var(--ivory);border:1px solid var(--line);border-radius:10px;box-shadow:0 5px 16px rgba(40,30,20,.08);padding:25px}.hidden{display:none!important}label{display:block;margin:8px 0 4px;color:var(--brown)}input,select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:5px;background:var(--paper);color:var(--ink);font:inherit}textarea{min-height:110px;resize:vertical}button{border:1px solid var(--brown);border-radius:5px;padding:9px 15px;background:var(--brown);color:#fff;font:inherit;cursor:pointer}button:hover{filter:brightness(.94)}button.light{background:var(--paper);color:var(--brown)}button.secondary{background:var(--accent);border-color:var(--accent)}button.danger{background:var(--danger);border-color:var(--danger)}button.gold{background:#A67B5B;border-color:#A67B5B}.tabs{display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--line);padding-bottom:14px;margin-bottom:20px}.tabs .spacer{margin-left:auto}.editor video,.preview video,.preview-content video{max-width:100%;height:auto;display:block;margin:8px auto}.editor{min-height:440px;max-height:620px;overflow:auto;padding:18px;background:var(--paper);border:1px solid var(--line);border-radius:0 0 5px 5px;outline:none;tab-size:4}.toolbar{display:flex;flex-wrap:wrap;gap:5px;padding:8px;background:#EFE7D8;border:1px solid var(--line);border-bottom:0;border-radius:5px 5px 0 0}.toolbar select,.toolbar button{width:auto;padding:5px 9px;margin:0;font-size:.9rem}.toolbar .divider{width:1px;background:var(--line);margin:0 3px}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:15px}.card{background:var(--paper);border:1px solid var(--line);border-radius:7px;padding:15px;display:flex;justify-content:space-between;gap:15px;align-items:center}.card h3{margin:0;color:var(--brown);font-weight:500}.card small{color:var(--muted)}.list{display:grid;gap:12px;margin-top:15px}.inbox-row{display:flex;gap:10px;align-items:center;background:var(--paper);border:1px solid var(--line);border-radius:7px;padding:10px 12px;margin-bottom:6px;cursor:pointer}.inbox-row.unread{background:#FFF9E8}.inbox-snippet{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.inbox-detail{margin:0 0 8px}.inbox-del{padding:5px 11px;flex:none}.inbox-sel{flex:none;width:18px;height:18px}.inbox-main{flex:1;min-width:0}.inbox-meta{display:flex;gap:10px;align-items:center;flex:none}.inbox-date{white-space:nowrap}@media(max-width:640px){.inbox-row{flex-wrap:wrap;padding:12px}.inbox-sel{width:24px;height:24px}.inbox-meta{flex:1 1 100%;justify-content:space-between;margin-top:10px}.inbox-del{padding:9px 16px}.inbox-detail .preview{padding:14px}}#analyticsCategories.list,#analyticsPosts.list,#analyticsPostViews.list,#analyticsSources.list{gap:6px;margin-top:10px}#analyticsCategories .card,#analyticsPosts .card,#analyticsPostViews .card,#analyticsSources .card{padding:8px 12px}.status{padding:10px 13px;border-radius:5px;margin-bottom:15px;background:#E4EFD9;color:#405A32;border:1px solid #A9BE91}.status.error{background:#F4DADA;color:#7A2929;border-color:#C98B8B}.section-title{color:var(--brown);font-weight:500}.note{color:var(--muted);font-style:italic}.two{display:grid;grid-template-columns:1fr 1fr;gap:18px}.three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}.check{display:flex;align-items:center;gap:8px;margin-top:10px}.check input{width:auto}.preview{background:var(--paper);border:1px solid var(--line);padding:18px;border-radius:6px}.library-layout{display:grid;grid-template-columns:300px 1fr;gap:20px}.library-sidebar{background:#EFE7D8;border:1px solid var(--line);border-radius:7px;padding:14px}.book-entry{display:block;width:100%;text-align:left;background:var(--paper);color:var(--brown);border:1px solid var(--line);margin-bottom:8px}.book-entry.active{background:var(--brown);color:#fff}.chapter-list{display:grid;gap:8px;margin-top:12px}.chapter-item{display:flex;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:5px;background:#F4ECDD}.chapter-item span{font-weight:500}.small-actions{display:flex;gap:6px;flex-wrap:wrap}.preview-post{padding:18px;background:var(--paper);border:1px solid var(--line);border-radius:7px;margin-bottom:12px}.preview-post h3{margin-top:0;color:var(--brown)}.preview-post .preview-content{margin-top:10px}.badge{display:inline-block;padding:3px 8px;border:1px solid var(--line);border-radius:999px;font-size:.8rem;color:var(--brown);background:#F4ECDD}@media(max-width:850px){body{padding:10px}.panel{padding:16px}.two,.three,.library-layout{grid-template-columns:1fr}.tabs .spacer{width:100%;margin-left:0}#storeProductList .card{flex-direction:column;align-items:stretch}#storeProductList .small-actions{margin-top:10px}#publishedList .card,#draftList .card{flex-direction:column;align-items:stretch}#publishedList .small-actions,#draftList .small-actions{margin-top:10px;justify-content:flex-start}.small-actions button{flex:1 1 auto;min-width:80px}}
+</style>
+</head>
+<body>
+<div class="shell">
+<div class="brand"><h1>Scriptorium Control Panel</h1></div>
+<div id="dashboard" class="panel">
+<div id="status" class="status hidden"></div>
+<div class="tabs">
+<button id="tab-write">Write & Publish</button><button id="tab-drafts" class="light">Blog Drafts (<span id="draftCount">0</span>)</button><button id="tab-published" class="light">Published Posts</button><button id="tab-manuscripts" class="light">Manuscripts Studio (<span id="bookCount">0</span>)</button><button id="tab-about" class="light">About Page</button><button id="tab-stats" class="light">Analytics</button><button id="tab-inbox" class="light">Inbox <span id="inboxCount"></span></button><span class="spacer"></span><button class="light" onclick="goHome()">Go to Home</button><button onclick="logout()">Log Out</button>
+</div>
+<section id="write"><h2 class="section-title">Publication Studio</h2><p class="note">Use this editor to post in Journalism, Book Curations, Book Reviews, Curiosity Cabinet, or Astrology.</p><div class="two"><div><label>Title</label><input id="postTitle" type="text"></div><div><label for="postCategory">Category</label><select id="postCategory" onchange="syncAccess()"><option value="curations">Book Curations</option><option value="reviews">Book Reviews</option><option value="curiosity">Curiosity Cabinet</option><option value="journalism">Journalism</option><option value="astrology">Astrology</option></select><p id="existingWritingCategory" class="note hidden"></p><div id="cabinetSectionField" class="hidden"><label for="cabinetSection">Cabinet category</label><select id="cabinetSection"><option value="miscellaneous">Miscellaneous</option><option value="environmental">Environmental</option><option value="books">Books</option></select></div></div></div><label>Access</label><select id="postAccess"><option value="public">Public</option><option value="members">Members Only</option></select>
+<div class="toolbar"><select onfocus="saveSel()" onchange="cmd('fontName',this.value);this.selectedIndex=0"><option selected disabled>Font</option><option value="Playfair Display">Playfair Display</option><option value="Georgia">Georgia</option><option value="Times New Roman">Times New Roman</option><option value="Arial">Arial</option></select><select onmousedown="saveSel()" ontouchstart="saveSel()" onfocus="saveSel();markSelForSize('postEditor')" onchange="setFontSize('postEditor',this.value);this.selectedIndex=0"><option selected disabled>Size</option><option value="10">10pt</option><option value="12">12pt</option><option value="14">14pt</option><option value="18">18pt</option><option value="24">24pt</option><option value="32">32pt</option></select><button type="button" onclick="cmd('bold')"><b>B</b></button><button type="button" onclick="cmd('italic')"><i>I</i></button><button type="button" onclick="cmd('underline')"><u>U</u></button><span class="divider"></span><button type="button" onclick="cmd('justifyLeft')">Left</button><button type="button" onclick="cmd('justifyCenter')">Center</button><button type="button" onclick="cmd('justifyRight')">Right</button><button type="button" onclick="cmd('justifyFull')">Justify</button><span class="divider"></span><button type="button" onclick="cmd('insertUnorderedList')">• List</button><button type="button" onclick="cmd('insertOrderedList')">1. List</button><button type="button" onclick="insertLink('postEditor')">Link</button><button type="button" onclick="insertBlogPhoto()">📷 Photo</button><button type="button" onclick="insertBlogVideo()">🎬 Video</button><button type="button" onclick="cmd('removeFormat')">Clear Format</button><span class="divider"></span><button type="button" id="postUndoBtn" onclick="edUndo('postEditor')" title="Undo (Ctrl+Z)">↶ Undo</button><button type="button" id="postRedoBtn" onclick="edRedo('postEditor')" title="Redo (Ctrl+Shift+Z)">↷ Redo</button></div><div id="postEditor" class="editor" contenteditable="true" onblur="saveSel()"></div><div class="actions"><button type="button" onclick="saveDraft()" class="gold">Save as Draft</button><button type="button" id="publishButton" onclick="publishPost()">Publish Post</button><button type="button" onclick="clearPost()" class="light">Clear</button></div></section>
+<section id="drafts" class="hidden"><h2 class="section-title">Saved Blog Drafts</h2><p class="note">Unpublished posts live here. Unpublishing a post returns it here for editing.</p><div id="draftList" class="list"></div></section><section id="published" class="hidden"><h2 class="section-title">Published Posts</h2><p class="note">Edit, unpublish back to Drafts, or permanently delete a published post.</p><div id="blogProgress" class="note" style="margin-bottom:10px"></div><input id="publishedSearch" type="search" placeholder="Search posts by title..." aria-label="Search published posts" style="margin-bottom:10px"><div id="publishedList" class="list"></div></section>
+<section id="manuscripts" class="hidden"><h2 class="section-title">Manuscript Studio</h2><p class="note">Start a novel with its title and description, then use the same full writing editor for every chapter. Previously started novels stay in the left library.</p><div class="library-layout"><div class="library-sidebar"><h3 class="section-title">Your Books</h3><button type="button" class="book-entry" onclick="clearBookForm()">＋ Start New Book</button><div id="bookList"></div></div><div><div class="two"><div><h3 class="section-title">Book Information</h3><label>Novel Title</label><input id="bookTitle" type="text"><label>What is this novel about?</label><textarea id="bookDescription"></textarea><div class="actions"><button type="button" onclick="saveBook()">Save Book &amp; Open Chapter 1</button><button type="button" class="light" onclick="clearBookForm()">New Book</button></div></div><div><h3 class="section-title">Selected Book</h3><div id="selectedBook" class="preview">Choose a book from the library, or start a new one.</div></div></div><div id="chapterStudio" class="hidden" style="margin-top:25px;border-top:1px solid var(--line);padding-top:20px"><h3 class="section-title">Chapter Writing Desk</h3><div class="three"><div><label>Chapter Number</label><input id="chapterNumber" type="number" min="1"></div><div style="grid-column:span 2"><label>Chapter Title</label><input id="chapterTitle" type="text"></div></div><label>Chapter Content</label><div class="toolbar"><select onfocus="saveSel()" onchange="cmd('fontName',this.value);this.selectedIndex=0"><option selected disabled>Font</option><option value="Playfair Display">Playfair Display</option><option value="Georgia">Georgia</option><option value="Times New Roman">Times New Roman</option><option value="Arial">Arial</option></select><select onmousedown="saveSel()" ontouchstart="saveSel()" onfocus="saveSel();markSelForSize('chapterEditor')" onchange="setFontSize('chapterEditor',this.value);this.selectedIndex=0"><option selected disabled>Size</option><option value="10">10pt</option><option value="12">12pt</option><option value="14">14pt</option><option value="18">18pt</option><option value="24">24pt</option><option value="32">32pt</option></select><button type="button" onclick="cmdFor('chapterEditor','bold')"><b>B</b></button><button type="button" onclick="cmdFor('chapterEditor','italic')"><i>I</i></button><button type="button" onclick="cmdFor('chapterEditor','underline')"><u>U</u></button><span class="divider"></span><button type="button" onclick="cmdFor('chapterEditor','justifyLeft')">Left</button><button type="button" onclick="cmdFor('chapterEditor','justifyCenter')">Center</button><button type="button" onclick="cmdFor('chapterEditor','justifyRight')">Right</button><button type="button" onclick="cmdFor('chapterEditor','justifyFull')">Justify</button><span class="divider"></span><button type="button" onclick="cmdFor('chapterEditor','insertUnorderedList')">• List</button><button type="button" onclick="cmdFor('chapterEditor','insertOrderedList')">1. List</button><button type="button" onclick="insertLink('chapterEditor')">Link</button><button type="button" onclick="cmdFor('chapterEditor','removeFormat')">Clear Format</button><span class="divider"></span><button type="button" id="chapterUndoBtn" onclick="edUndo('chapterEditor')" title="Undo (Ctrl+Z)">↶ Undo</button><button type="button" id="chapterRedoBtn" onclick="edRedo('chapterEditor')" title="Redo (Ctrl+Shift+Z)">↷ Redo</button></div><div id="chapterEditor" class="editor" contenteditable="true" onblur="saveSel()"></div><label class="check"><input id="chapterPublished" type="checkbox"> Make this chapter visible to members</label><div class="actions"><button type="button" onclick="saveChapter()">Save Chapter</button><button type="button" class="light" onclick="clearChapterForm()">New Chapter</button></div><h4 class="section-title">Completed Chapters</h4><div id="chapterList" class="chapter-list"></div></div></div></div><div style="margin-top:25px;border-top:1px solid var(--line);padding-top:20px"><h3 class="section-title">ScriptSmith Website Sync</h3><p class="note">Create a sync token here, paste it into ScriptSmith's Settings, and ScriptSmith can pull chapters from — and push chapters to — the books above. The token is shown once when created; keep it private, since anyone holding it can read and overwrite your manuscripts.</p><div class="two"><div><label>Token label</label><input id="syncTokenLabel" type="text" placeholder="e.g. ScriptSmith on my laptop"></div><div><div class="actions"><button type="button" onclick="mintSiteSyncToken()">Create Sync Token</button></div></div></div><div id="syncTokenNew" class="hidden" style="margin-top:12px"><label>New token — copy it now, it will not be shown again</label><input id="syncTokenValue" type="text" readonly><div class="actions"><button type="button" onclick="copySiteSyncToken()">Copy Token</button></div></div><h4 class="section-title" style="margin-top:18px">Sync Tokens</h4><div id="syncTokenList" class="list"></div></div></section>
+<section id="about" class="hidden"><h2 class="section-title">About Page</h2><p class="note">Edit your About page here whenever you want. No HTML editing required.</p><label>About Page Content</label><textarea id="aboutEditor" style="min-height:420px"></textarea><div class="actions"><button type="button" onclick="saveAbout()">Save About Page</button></div></section><section id="kwpreview" class="hidden"><h2 class="section-title">K. W. Snyder Writing — Admin View</h2><p class="note">This is your private administrative preview. It lets you see the members-only writing library while keeping the public/member access rules intact.</p><div class="actions"><button type="button" onclick="location.href='/admin/preview-member'">Preview as Member</button></div><div id="kwPreviewContent"></div></section><section id="inbox" class="hidden"><h2 class="section-title">Admin Inbox</h2><p class="note">Contact messages and reader feedback arrive here. Tap a message to read it.</p><div class="actions" style="margin-bottom:15px;align-items:center"><button type="button" id="pushEnableBtn" class="light" onclick="enableAdminPush()" style="display:none">🔔 Enable push notifications</button><button type="button" id="pushTestBtn" class="light" onclick="testAdminPush()" style="display:none">Send test push</button></div><div class="actions" style="margin-bottom:15px"><button type="button" data-ifilter="all" onclick="setInboxFilter('all')">All</button><button type="button" class="light" data-ifilter="unread" onclick="setInboxFilter('unread')">Unread</button><button type="button" class="light" data-ifilter="new" onclick="setInboxFilter('new')">New</button><button type="button" class="light" data-ifilter="contact" onclick="setInboxFilter('contact')">Contact</button><button type="button" class="light" data-ifilter="feedback" onclick="setInboxFilter('feedback')">Feedback</button><button type="button" class="light" data-ifilter="orders" onclick="setInboxFilter('orders')">Orders</button><button type="button" class="light" onclick="loadInbox()">Refresh</button></div><div id="inboxTools" style="margin-bottom:10px"></div><div id="inboxList" class="list"></div><details style="margin-top:14px"><summary class="note" style="cursor:pointer">Blocked senders (<span id="blockedCount">0</span>)</summary><div id="blockedList" style="margin-top:8px"></div></details></section><section id="stats" class="hidden"><h2 class="section-title">Analytics</h2><div class="actions" style="margin-bottom:10px"><button type="button" id="statsTabOverview">Overview</button><button type="button" class="light" id="statsTabSources">Traffic Sources</button><button type="button" class="light" id="statsTabStore">Store</button></div>
+<div class="actions" style="margin-bottom:15px;gap:6px;margin-top:10px;touch-action:manipulation"><button type="button" class="light" style="padding:6px 12px;font-size:.85rem" onclick="setStatsPeriod('1',this)">1 Day</button><button type="button" class="light" style="padding:6px 12px;font-size:.85rem" onclick="setStatsPeriod('7',this)">7 Days</button><button type="button" class="light" style="padding:6px 12px;font-size:.85rem" onclick="setStatsPeriod('30',this)">30 Days</button><button type="button" class="light" style="padding:6px 12px;font-size:.85rem" onclick="setStatsPeriod('90',this)">90 Days</button><button type="button" class="light" style="padding:6px 12px;font-size:.85rem" onclick="setStatsPeriod('365',this)">1 Year</button><button type="button" class="light" style="padding:6px 12px;font-size:.85rem" onclick="setStatsPeriod('all',this)">All Time</button></div><div id="statsPaneOverview"><div class="three"><div class="card"><div><h3>Total Views</h3><small>Selected period</small></div><strong id="statViews">0</strong></div><div class="card"><div><h3>Published</h3><small>Live posts</small></div><strong id="statPublished">0</strong></div><div class="card"><div><h3>Novels</h3><small>Manuscript books</small></div><strong id="statBooks">0</strong></div></div><div class="preview" style="margin-top:18px"><h3 class="section-title">Views Over Time</h3><canvas id="viewsChart" height="220" style="width:100%;display:block"></canvas></div><div class="two" style="margin-top:18px"><div class="preview"><h3 class="section-title">Views by Section</h3><div id="analyticsCategories" class="list"></div></div><div class="preview"><h3 class="section-title">Most Viewed Content</h3><div id="analyticsPosts" class="list"></div></div></div></div><div id="statsPaneSources" style="display:none"><div class="preview" style="margin-top:18px"><h3 class="section-title">Where Visitors Come From</h3><div id="analyticsSources" class="list"></div></div><div class="two" style="margin-top:18px"><div class="preview"><h3 class="section-title">Countries</h3><div id="analyticsCountries" class="list" style="gap:6px"></div></div><div class="preview"><h3 class="section-title">US States</h3><div id="analyticsStates" class="list" style="gap:6px"></div></div></div><p class="note" style="font-size:.85rem">Location counts start December 25, 2026 and are estimates. <a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a></p><div class="preview" style="margin-top:18px"><h3 class="section-title">Regulars</h3><p class="note" style="font-size:.9rem">Visitors are anonymous browser IDs, not names, grouped by months in a row. A regular has 4+ sessions in 30 days; six hours of inactivity starts a new session. The streak is the longest run of months with recorded visits. Places are estimates recorded since December 25; older rows may be unknown. IPs are not stored or shown.</p><div id="analyticsRegulars" class="list" style="gap:6px"></div></div></div><div id="statsPaneStore" style="display:none">
+<div class="three" style="margin-top:18px">
+<div class="card"><div><h3>Books Posted</h3></div><strong id="statStorePosted">0</strong></div>
+<div class="card"><div><h3>Books Sold</h3></div><strong id="statStoreSold">0</strong></div>
+<div class="card"><div><h3>Store Views</h3></div><strong id="statStoreViews">0</strong></div>
+</div>
+<div class="preview" style="margin-top:18px"><h3 class="section-title">Store Views Over Time</h3><canvas id="storeViewsChart" height="220" style="width:100%;display:block"></canvas></div>
+<div class="preview" style="margin-top:18px"><h3 class="section-title">Most Viewed Books</h3><div id="storeTopBooks" class="list"></div></div>
+</div>
+<div class="preview" style="margin-top:18px"><h3 class="section-title">Views by Post</h3><div id="analyticsPostViews" class="list"></div></div><p class="note" style="margin-top:18px">Visitor analytics are stored in the database and do not depend on browser storage.</p></section>
+</div></div>
+<script src="{{ url_for('static', filename='admin_targeted_fixes.js') }}"></script>
+<script src="{{ url_for('static', filename='admin_editor.js') }}"></script>
+<script src="{{ url_for('static', filename='blog_images.js') }}"></script>
+<script src="{{ url_for('static', filename='about_editor.js') }}"></script>
+<script src="{{ url_for('static', filename='admin_navigation.js') }}"></script>
+<script>
+const urls={drafts:"{{ url_for('get_drafts') }}",published:"{{ url_for('get_published') }}",manuscripts:"{{ url_for('get_manuscripts') }}",about:"{{ url_for('get_about_content') }}"};let currentBookId=null,currentChapterId=null,editingDraftId=null,editingPostId=null;const $=id=>document.getElementById(id);
+let statusMessageTimer=null;function showStatus(message,error=false){const s=$("status");if(!s)return;if(statusMessageTimer){clearTimeout(statusMessageTimer);statusMessageTimer=null;}s.textContent=message;s.className="status"+(error?" error":"");s.title=error?"Click to dismiss":"";s.onclick=error?()=>{s.classList.add("hidden");}:null;if(error){s.classList.remove("hidden");}else{statusMessageTimer=setTimeout(()=>{s.classList.add("hidden");statusMessageTimer=null;},7000);}}function goHome(){location.href="{{ url_for('the_hearth') }}"}function logout(){location.href="{{ url_for('admin_logout') }}"}
+function syncAccess(){const category=window.effectivePostCategory?window.effectivePostCategory():$("postCategory").value;const locked=category==="journal"||category.startsWith("kw");$("postAccess").value=locked?"members":"public";$("postAccess").disabled=locked;$("cabinetSectionField").classList.toggle("hidden",category!=="curiosity")}function cmd(command,value=null){edSaveState("postEditor");const ed=$("postEditor");ed.focus();restoreSel();document.execCommand(command,false,value);ed.focus();}
+/* Undo/redo for the writing editors. History is a list of snapshots
+   (cleaned HTML + caret offsets). Typing is saved on a short delay;
+   formatting commands save first, so each one is its own undo step. */
+const editorHistory={};
+const edUndoBtns={postEditor:["postUndoBtn","postRedoBtn"],chapterEditor:["chapterUndoBtn","chapterRedoBtn"]};
+function edCleanHtml(ed){const c=ed.cloneNode(true);c.querySelectorAll('[data-size-marker="1"]').forEach(function(m){const p=m.parentNode;while(m.firstChild)p.insertBefore(m.firstChild,m);p.removeChild(m);});return c.innerHTML;}
+function edHist(id){if(!editorHistory[id])editorHistory[id]={states:[],index:-1};return editorHistory[id];}
+function edOffset(ed,node,offset){let n=0;const w=document.createTreeWalker(ed,NodeFilter.SHOW_TEXT);let t;while((t=w.nextNode())){if(t===node)return n+offset;n+=t.length;}return n;}
+function edNodeAt(ed,target){let n=0,last=null;const w=document.createTreeWalker(ed,NodeFilter.SHOW_TEXT);let t;while((t=w.nextNode())){last=t;if(n+t.length>=target)return {node:t,offset:Math.max(0,Math.min(target-n,t.length))};n+=t.length;}if(last)return {node:last,offset:last.length};return null;}
+function edGetSel(ed){const s=window.getSelection();if(!s||!s.rangeCount)return null;const r=s.getRangeAt(0);if(!ed.contains(r.startContainer)||!ed.contains(r.endContainer))return null;return {start:edOffset(ed,r.startContainer,r.startOffset),end:edOffset(ed,r.endContainer,r.endOffset)};}
+function edSetSel(ed,saved){if(!saved)return;const a=edNodeAt(ed,saved.start),b=edNodeAt(ed,saved.end);if(!a||!b)return;try{const r=document.createRange();r.setStart(a.node,a.offset);r.setEnd(b.node,b.offset);const s=window.getSelection();s.removeAllRanges();s.addRange(r);}catch(e){}}
+function edUpdateButtons(id){const b=edUndoBtns[id];if(!b)return;const h=edHist(id),u=$(b[0]),r=$(b[1]);if(u)u.disabled=h.index<=0;if(r)r.disabled=h.index>=h.states.length-1;}
+function edSaveState(id){const ed=$(id);if(!ed)return;const h=edHist(id),html=edCleanHtml(ed);if(h.index>=0&&h.states[h.index].html===html)return;h.states=h.states.slice(0,h.index+1);h.states.push({html:html,sel:edGetSel(ed)});if(h.states.length>100)h.states.shift();h.index=h.states.length-1;edUpdateButtons(id);}
+function edReset(id){const ed=$(id);if(!ed)return;editorHistory[id]={states:[{html:edCleanHtml(ed),sel:null}],index:0};edUpdateButtons(id);}
+function edRestore(id,idx){const ed=$(id);if(!ed)return;const h=edHist(id);if(idx<0||idx>=h.states.length)return;h.index=idx;ed.innerHTML=h.states[idx].html;ed.focus();edSetSel(ed,h.states[idx].sel);edUpdateButtons(id);}
+function edUndo(id){const ed=$(id);if(!ed)return;edSaveState(id);const h=edHist(id);if(h.index>0)edRestore(id,h.index-1);}
+function edRedo(id){const ed=$(id);if(!ed)return;const h=edHist(id);if(h.index<h.states.length-1)edRestore(id,h.index+1);}
+const edSaveTimers={};
+function edDebouncedSave(id){clearTimeout(edSaveTimers[id]);edSaveTimers[id]=setTimeout(function(){edSaveState(id)},400);}
+function edWire(id){const ed=$(id);if(!ed)return;edSaveState(id);ed.addEventListener("input",function(){edDebouncedSave(id);});ed.addEventListener("keydown",function(e){if(e.key==="Tab"){e.preventDefault();edSaveState(id);document.execCommand(e.shiftKey?"outdent":"indent",false,null);return;}if(!(e.ctrlKey||e.metaKey))return;const k=(e.key||"").toLowerCase();if(k==="z"&&!e.shiftKey){e.preventDefault();edUndo(id);}else if((k==="z"&&e.shiftKey)||k==="y"){e.preventDefault();edRedo(id);}});}
+["postEditor","chapterEditor"].forEach(edWire);
+let _savedRange=null;document.addEventListener('selectionchange',function(){saveSel();});function saveSel(){const s=window.getSelection();if(s&&s.rangeCount){try{_savedRange=s.getRangeAt(0).cloneRange();}catch(e){_savedRange=null;}}}function restoreSel(){if(!_savedRange)return false;const s=window.getSelection();try{s.removeAllRanges();s.addRange(_savedRange);}catch(e){_savedRange=null;return false;}_savedRange=null;return true;}function setFontSize(editorId,pt){
+var ed=$(editorId);if(!ed||!pt)return;edSaveState(editorId);
+// Find the marker left by markSelForSize
+var marker=ed.querySelector('[data-size-marker="1"]');
+if(marker){
+// Text was selected: replace marker with sized span
+var span=document.createElement('span');
+span.style.fontSize=pt+'pt';
+while(marker.firstChild){span.appendChild(marker.firstChild);}
+marker.parentNode.replaceChild(span,marker);
+// Select the sized text
+var sel=window.getSelection();sel.removeAllRanges();
+var nr=document.createRange();nr.selectNodeContents(span);sel.addRange(nr);
+}else{
+// No marker: insert sized span at cursor or end
+ed.focus();
+var sel2=window.getSelection();
+var range=null;
+if(sel2.rangeCount){try{range=sel2.getRangeAt(0);}catch(e){}}
+if(!range||!ed.contains(range.commonAncestorContainer)){
+range=document.createRange();range.selectNodeContents(ed);range.collapse(false);
+sel2.removeAllRanges();sel2.addRange(range);
+}
+if(range.collapsed){
+var span2=document.createElement('span');
+span2.style.fontSize=pt+'pt';
+span2.appendChild(document.createTextNode('\u200b'));
+try{range.insertNode(span2);}catch(e){ed.appendChild(span2);}
+var nr2=document.createRange();
+try{nr2.setStart(span2.firstChild,1);nr2.collapse(true);}catch(e){nr2.selectNodeContents(span2);nr2.collapse(false);}
+sel2.removeAllRanges();sel2.addRange(nr2);
+}else{
+var span3=document.createElement('span');
+span3.style.fontSize=pt+'pt';
+try{range.surroundContents(span3);}catch(e){
+try{span3.appendChild(range.extractContents());range.insertNode(span3);}catch(e2){}
+}
+}
+}
+ed.focus();
+}
+function markSelForSize(editorId){
+var ed=$(editorId);if(!ed)return;
+// Remove any old markers
+var old=ed.querySelectorAll('[data-size-marker="1"]');
+for(var i=0;i<old.length;i++){
+var p=old[i].parentNode;
+while(old[i].firstChild){p.insertBefore(old[i].firstChild,old[i]);}
+p.removeChild(old[i]);
+}
+var sel=window.getSelection();
+if(!sel.rangeCount)return;
+var range=null;
+try{range=sel.getRangeAt(0);}catch(e){return;}
+if(!range||!ed.contains(range.commonAncestorContainer))return;
+if(range.collapsed)return; // No text selected, nothing to mark
+var marker=document.createElement('span');
+marker.setAttribute('data-size-marker','1');
+try{
+range.surroundContents(marker);
+}catch(e){
+try{
+marker.appendChild(range.extractContents());
+range.insertNode(marker);
+}catch(e2){}
+}
+}function cmdFor(id,command,value=null){edSaveState(id);const ed=$(id);ed.focus();restoreSel();document.execCommand(command,false,value);ed.focus();}function insertLink(id){const u=prompt("Enter the link URL:");if(u)cmdFor(id,"createLink",u)}
+async function api(url,options={}){const r=await fetch(url,{headers:{"Content-Type":"application/json",...(options.headers||{})},...options});let data={};try{data=await r.json()}catch{}if(!r.ok)throw new Error(data.error||("Request failed ("+r.status+")"));return data}
+async function saveDraft(){const title=$("postTitle").value.trim()||"Untitled Draft",category=effectivePostCategory(),content=$("postEditor").innerHTML;if(!content.trim())return showStatus("Add some content before saving the draft.",true);try{if(editingDraftId){await api(`/api/drafts/${editingDraftId}`,{method:"PUT",body:JSON.stringify({title,category,content,cabinetSection:$("cabinetSection").value})});clearPost();await refreshCounts();await loadDrafts();showStatus("Draft updated in the database.")}else{await api(urls.drafts,{method:"POST",body:JSON.stringify({title,category,content,cabinetSection:$("cabinetSection").value,date:new Date().toLocaleDateString()})});clearPost();await refreshCounts();showStatus("Draft saved to the database.")}}catch(e){showStatus(e.message,true)}}
+async function publishPost(){const title=$("postTitle").value.trim(),content=$("postEditor").innerHTML,draftId=editingDraftId;if(!title||!content.trim())return showStatus("Add a title and some content first.",true);if(effectivePostCategory()==="journal")return showStatus("This legacy writing category cannot be published or updated here.",true);try{await api("{{ url_for('create_published') }}",{method:"POST",body:JSON.stringify({title,category:effectivePostCategory(),content,accessLevel:$("postAccess").value,cabinetSection:$("cabinetSection").value,date:new Date().toLocaleDateString()})});if(draftId)await api(`/api/drafts/${draftId}`,{method:"DELETE"});clearPost();await refreshCounts();await loadDrafts();showStatus(draftId?"Draft published and removed from Drafts.":"Post published.")}catch(e){showStatus(e.message,true)}}
+function clearPost(){$("postTitle").value="";$("cabinetSection").value="miscellaneous";setPostCategory("curations");$("postAccess").value="public";$("postAccess").disabled=false;$("postEditor").innerHTML="";edReset("postEditor");editingDraftId=null;editingPostId=null;window.editingPostId=null;$("publishButton").textContent="Publish Post";$("publishButton").onclick=publishPost}
+async function loadDrafts(){const list=$("draftList");list.innerHTML="Loading...";try{const drafts=await api(urls.drafts);$("draftCount").textContent=drafts.length;list.innerHTML=drafts.length?"":"<p class='note'>No drafts saved yet.</p>";drafts.forEach(d=>{const c=document.createElement("div");c.className="card";c.innerHTML=`<div><h3>${esc(d.title)}</h3><small>${esc(d.date||"")} · ${esc(cat(d.category))}${cabinetTag(d)}</small></div><div class='small-actions'><button type='button' onclick='resumeDraft(${d.id})'>Resume</button><button type='button' class='danger' onclick='deleteDraft(${d.id})'>Delete</button></div>`;list.appendChild(c)})}catch(e){list.innerHTML=`<p class='note'>${esc(e.message)}</p>`}}if(typeof $!=="undefined"&&!window._pubSearchWired){window._pubSearchWired=true;document.addEventListener("input",e=>{if(e.target&&e.target.id==="publishedSearch")loadPublished(publishedPage)})}
+async function resumeDraft(id){try{const d=await api(`/api/drafts/${id}`);editingDraftId=id;editingPostId=null;window.editingPostId=null;$("postTitle").value=d.title;setPostCategory(d.category);$("cabinetSection").value=d.cabinet_section||"miscellaneous";syncAccess();$("postEditor").innerHTML=d.content||"";edReset("postEditor");$("publishButton").textContent="Publish Post";$("publishButton").onclick=publishPost;adminShowTab("write");showStatus("Draft loaded into the editor. Saving will update this draft.")}catch(e){showStatus(e.message,true)}}async function deleteDraft(id){if(!confirm("Delete this draft permanently?"))return;try{await api(`/api/drafts/${id}`,{method:"DELETE"});if(editingDraftId===id)clearPost();await refreshCounts();await loadDrafts();showStatus("Draft deleted.")}catch(e){showStatus(e.message,true)}}
+let publishedPage=1;let publishedPostsCache=[];let publishedRequest=0;async function loadPublished(page){const mine=++publishedRequest;if(page)publishedPage=page;const list=$("publishedList");list.innerHTML="Loading...";try{const q=(($("publishedSearch")||{}).value||"").trim();const everyPost=q||(window.publishedFilter&&window.publishedFilter!=="all");const res=await api(urls.published+(everyPost?"?per_page=1000":"?page="+publishedPage));if(mine!==publishedRequest)return;const posts=res.posts||res;publishedPostsCache=posts;const totalPages=res.pages||1;const filtered=q?posts.filter(p=>(p.title||"").toLowerCase().includes(q.toLowerCase())):posts;try{renderBlogProgress(posts)}catch(e){}list.innerHTML=filtered.length?"":"<p class='note'>No published posts yet.</p>";filtered.forEach(p=>{const c=document.createElement("div");c.className="card";const preview=(p.content||"").replace(/<[^>]*>/g,"").slice(0,120);c.innerHTML=`<div><h3>${esc(p.title)}</h3><small>${esc(p.date||"")} · ${esc(cat(p.category))}${cabinetTag(p)} · ${p.access_level==="members"?"Members Only":"Public"}</small><p>${esc(preview)}${preview.length>=120?"…":""}</p></div><div class='small-actions'><button type='button' onclick='editPublished(${p.id})'>Edit</button><button type='button' class='gold' onclick='unpublish(${p.id})'>Unpublish</button><button type='button' class='danger' onclick='deletePublished(${p.id})'>Delete</button></div>`;list.appendChild(c)});if(totalPages>1){const nav=document.createElement("div");nav.className="actions";nav.style.marginTop="12px";for(let i=1;i<=totalPages;i++){const b=document.createElement("button");b.type="button";b.textContent=i;b.className=i===publishedPage?"":"light";b.onclick=()=>loadPublished(i);nav.appendChild(b)}list.appendChild(nav)}}catch(e){list.innerHTML=`<p class='note'>${esc(e.message)}</p>`}}
+async function editPublished(id){try{const p=await api(`/api/published/${id}`);editingPostId=id;editingDraftId=null;window.editingPostId=id;$("postTitle").value=p.title;setPostCategory(p.category);$("cabinetSection").value=p.cabinet_section||"miscellaneous";syncAccess();$("postAccess").value=p.access_level;$("postEditor").innerHTML=p.content||"";edReset("postEditor");$("publishButton").textContent="Update Published Post";$("publishButton").onclick=updatePublished;adminShowTab("write");showStatus("Published post loaded for editing.")}catch(e){showStatus(e.message,true)}}
+async function updatePublished(){const id=editingPostId;if(!id)return publishPost();const title=$("postTitle").value.trim(),content=$("postEditor").innerHTML;if(!title||!content.trim())return showStatus("Add a title and some content first.",true);if(effectivePostCategory()==="journal")return showStatus("This legacy writing category cannot be published or updated here.",true);try{await api(`/api/published/${id}`,{method:"PUT",body:JSON.stringify({title,category:effectivePostCategory(),accessLevel:$("postAccess").value,cabinetSection:$("cabinetSection").value,content})});clearPost();await refreshCounts();await loadPublished();showStatus("Published post updated.")}catch(e){showStatus(e.message,true)}}async function unpublish(id){if(!confirm("Unpublish this post and return it to Drafts?"))return;try{await api(`/api/published/${id}/unpublish`,{method:"POST"});if(editingPostId===id)clearPost();await refreshCounts();await loadPublished();await loadDrafts();showStatus("Post returned to Drafts.")}catch(e){showStatus(e.message,true)}}async function deletePublished(id){if(!id||isNaN(Number(id))){showStatus("Cannot delete: invalid post ID ("+id+")",true);return;}if(!confirm("Delete this published post permanently? This cannot be undone."))return;showStatus("Deleting...");try{const r=await api(`/api/published/${id}`,{method:"DELETE"});if(!r||!r.success)throw new Error("Server did not confirm deletion");if(typeof editingPostId!=="undefined"&&editingPostId==id&&typeof clearPost==="function")clearPost();await refreshCounts();await loadPublished(publishedPage);showStatus("Published post deleted.")}catch(e){showStatus("Delete failed: "+(e.message||e),true);console.error("deletePublished error:",e)}}function renderBlogProgress(posts){const el=document.getElementById("blogProgress");if(!el)return;const total=posts.length;const byCat={};let thisMonth=0;const now=new Date();posts.forEach(p=>{const c=(p.category||"uncategorized");byCat[c]=(byCat[c]||0)+1;if(p.date){const d=new Date(p.date);if(d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth())thisMonth++}});const cats=Object.entries(byCat).map(([k,v])=>k+" ("+v+")").join(", ");el.innerHTML="<strong>"+total+" posts published</strong>"+(thisMonth?" · "+thisMonth+" this month":"")+(cats?" · "+cats:"")}
+async function loadBooks(){try{const data=await api(urls.manuscripts),books=data.books||[];$("bookCount").textContent=books.length;const list=$("bookList");list.innerHTML=books.length?"":"<p class='note'>No novels started yet.</p>";books.forEach(b=>{const button=document.createElement("button");button.type="button";button.className="book-entry";button.id=`book-${b.id}`;button.innerHTML=`<strong>${esc(b.title)}</strong><br><small>${b.chapter_count||0} chapter${(b.chapter_count||0)==1?"":"s"} · ${b.published_chapter_count||0} visible</small>`;button.onclick=()=>selectBook(b.id);list.appendChild(button)});$("statBooks").textContent=books.length}catch(e){showStatus(e.message,true)}}
+async function loadSiteSyncTokens(){try{const data=await api("/api/site-sync/tokens"),tokens=data.tokens||[];const list=$("syncTokenList");list.innerHTML=tokens.length?"":"<p class='note'>No sync tokens yet.</p>";tokens.forEach(t=>{const row=document.createElement("div");row.className="chapter-item";row.innerHTML=`<span>${esc(t.label||"ScriptSmith")} · created ${esc(t.created_at||"")} · ${t.last_used_at?`last used ${esc(t.last_used_at)}`:"never used"} · ${t.revoked?"revoked":"active"}</span><div class="small-actions">${t.revoked?"":`<button type="button" class="danger" onclick="revokeSiteSyncToken(${t.id})">Revoke</button>`}</div>`;list.appendChild(row)});}catch(e){showStatus(e.message,true)}}
+async function mintSiteSyncToken(){const label=$("syncTokenLabel").value.trim();try{const d=await api("/api/site-sync/tokens",{method:"POST",body:JSON.stringify({label})});$("syncTokenValue").value=d.token;$("syncTokenNew").classList.remove("hidden");$("syncTokenLabel").value="";await loadSiteSyncTokens();showStatus("Sync token created. Copy it now — it will not be shown again.");}catch(e){showStatus(e.message,true)}}
+async function revokeSiteSyncToken(id){if(!confirm("Revoke this sync token? ScriptSmith using it will stop syncing immediately."))return;try{await api(`/api/site-sync/tokens/${id}/revoke`,{method:"POST"});await loadSiteSyncTokens();showStatus("Sync token revoked.");}catch(e){showStatus(e.message,true)}}
+function copySiteSyncToken(){const el=$("syncTokenValue");el.select();document.execCommand("copy");showStatus("Sync token copied.");}
+async function saveBook(){const title=$("bookTitle").value.trim();if(!title)return showStatus("Give the novel a title first.",true);try{if(currentBookId){await api(`/api/manuscripts/${currentBookId}`,{method:"PUT",body:JSON.stringify({title,description:$("bookDescription").value})});showStatus("Book information updated.")}else{const d=await api(urls.manuscripts,{method:"POST",body:JSON.stringify({title,description:$("bookDescription").value})});currentBookId=d.id;showStatus("New book created.")}await loadBooks();await selectBook(currentBookId)}catch(e){showStatus(e.message,true)}}async function selectBook(id){if(!id)return;currentBookId=id;const d=await api(`/api/manuscripts/${id}`);$("bookTitle").value=d.book.title;$("bookDescription").value=d.book.description||"";$("selectedBook").innerHTML=`<strong>${esc(d.book.title)}</strong><br><span class='note'>${esc(d.book.description||"No description yet.")}</span><br><strong>${d.chapters.length}</strong> chapter${d.chapters.length==1?"":"s"} saved`;$("chapterStudio").classList.remove("hidden");document.querySelectorAll('.book-entry').forEach(b=>b.classList.remove('active'));const active=$("book-"+id);if(active)active.classList.add('active');renderChapters(d.chapters)}
+function renderChapters(chapters){const list=$("chapterList");list.innerHTML=chapters.length?"":"<p class='note'>No chapters yet. Start Chapter 1 below.</p>";chapters.forEach(ch=>{const div=document.createElement("div");div.className="chapter-item";div.innerHTML=`<span>Chapter ${ch.chapter_number}: ${esc(ch.title)} <small>· ${ch.published?"Visible to members":"Draft"}</small></span><div class='small-actions'><button type='button' onclick='editChapter(${ch.id})'>Edit</button><button type='button' class='danger' onclick='deleteChapter(${ch.id})'>Delete</button></div>`;list.appendChild(div)})}
+async function editChapter(id){const d=await api(`/api/manuscripts/${currentBookId}/chapters/${id}`);currentChapterId=id;$("chapterNumber").value=d.chapter_number;$("chapterTitle").value=d.title;$("chapterEditor").innerHTML=d.content||"";edReset("chapterEditor");$("chapterPublished").checked=!!d.published;showStatus("Chapter loaded for editing.")}async function saveChapter(){if(!currentBookId)return showStatus("Choose a novel first.",true);const title=$("chapterTitle").value.trim()||"Untitled Chapter",number=parseInt($("chapterNumber").value,10);if(!number||number<1)return showStatus("Enter a chapter number.",true);const body={chapter_number:number,title,content:$("chapterEditor").innerHTML,published:$("chapterPublished").checked};try{if(currentChapterId){await api(`/api/manuscripts/${currentBookId}/chapters/${currentChapterId}`,{method:"PUT",body:JSON.stringify(body)});showStatus("Chapter updated.")}else{await api(`/api/manuscripts/${currentBookId}/chapters`,{method:"POST",body:JSON.stringify(body)});showStatus("Chapter saved.")}clearChapterForm();await selectBook(currentBookId);await loadBooks()}catch(e){showStatus(e.message,true)}}
+async function deleteChapter(id){if(!confirm("Delete this chapter permanently?"))return;try{await api(`/api/manuscripts/${currentBookId}/chapters/${id}`,{method:"DELETE"});await selectBook(currentBookId);await loadBooks();showStatus("Chapter deleted.")}catch(e){showStatus(e.message,true)}}function clearBookForm(){currentBookId=null;$("bookTitle").value="";$("bookDescription").value="";$("selectedBook").innerHTML="<strong>New Book</strong><br><span class='note'>Enter your novel title and description, then click <strong>Save Book &amp; Open Chapter 1</strong>. Your full chapter writing desk will open automatically after the book is saved.</span>";$("chapterStudio").classList.add("hidden");document.querySelectorAll('.book-entry').forEach(b=>b.classList.remove('active'));clearChapterForm();setTimeout(()=>$("bookTitle").focus(),0)}function clearChapterForm(){currentChapterId=null;$("chapterNumber").value="";$("chapterTitle").value="";$("chapterEditor").innerHTML="";edReset("chapterEditor");$("chapterPublished").checked=false}
+async function loadAbout(){try{const d=await api(urls.about);$("aboutEditor").value=d.content||""}catch(e){showStatus(e.message,true)}}async function saveAbout(){try{await api("{{ url_for('update_about_content') }}",{method:"PUT",body:JSON.stringify({content:$("aboutEditor").value})});showStatus("About page saved.")}catch(e){showStatus(e.message,true)}}
+async function loadKWPreview(){const box=$("kwPreviewContent");box.innerHTML="Loading your private library...";try{const _pub=await api(urls.published+"?per_page=1000"),data=await api(urls.manuscripts);const posts=_pub.posts||_pub;const privatePosts=posts.filter(p=>p.category==='kwsnyderwriting'&&p.access_level==='members'),books=data.books||[];let html='<h3 class="section-title">Private Posts</h3>';html+=privatePosts.length?privatePosts.map(p=>`<article class="preview-post"><h3>${esc(p.title)}</h3><small>${esc(p.date||"")}</small><div class="preview-content">${p.content||""}</div></article>`).join(''):'<p class="note">No private posts published yet.</p>';html+='<h3 class="section-title" style="margin-top:25px">Private Novels</h3>';html+=books.length?books.map(b=>`<article class="preview-post"><h3>${esc(b.title)}</h3><p>${esc(b.description||"")}</p><p><span class="badge">${b.published_chapter_count||0} completed chapters visible to members</span></p></article>`).join(''):'<p class="note">No novels started yet.</p>';box.innerHTML=html}catch(e){box.innerHTML=`<p class='note'>${esc(e.message)}</p>`}}
+function urlBase64ToUint8Array(base64String){const padding="=".repeat((4-base64String.length%4)%4);const base64=(base64String+padding).replace(/-/g,"+").replace(/_/g,"/");const raw=window.atob(base64);const out=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);return out}
+async function setupAdminPush(){
+if(!("serviceWorker" in navigator)||!("PushManager" in window))return;
+try{
+const reg=await navigator.serviceWorker.register("/sw.js");
+window._swReg=reg;
+const btn=$("pushEnableBtn"),testBtn=$("pushTestBtn");
+if(Notification.permission==="granted"){
+const sub=await reg.pushManager.getSubscription();
+if(sub){if(testBtn)testBtn.style.display="";if(btn)btn.style.display="none";return}
+}
+if(Notification.permission!=="denied"&&btn)btn.style.display="";
+}catch(_){}
+}
+async function enableAdminPush(){
+try{
+const reg=window._swReg||await navigator.serviceWorker.register("/sw.js");
+const perm=await Notification.requestPermission();
+if(perm!=="granted"){showStatus("Push notifications were not granted.",true);return}
+const keyData=await api("/api/push/vapid-public-key");
+const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlBase64ToUint8Array(keyData.publicKey)});
+await api("/api/push/subscribe",{method:"POST",body:JSON.stringify(sub.toJSON())});
+showStatus("Push notifications enabled on this device.");
+const btn=$("pushEnableBtn"),testBtn=$("pushTestBtn");
+if(btn)btn.style.display="none";if(testBtn)testBtn.style.display="";
+}catch(e){showStatus("Could not enable push: "+e.message,true)}
+}
+async function testAdminPush(){
+try{await api("/api/push/test",{method:"POST"});showStatus("Test push sent — check your notifications.")}catch(e){showStatus(e.message,true)}
+}
+let inboxAll=[],inboxFilter="all",inboxPage=0,inboxSelected=new Set();const INBOX_PAGE_SIZE=15;
+function inboxTypeLabel(t){return {contact:"Contact",service:"Service Request",reader_feedback:"Reader Feedback",subscriber:"Subscriber",order:"New Order"}[t]||t||"Message"}
+function inboxDate(s){try{const d=new Date(s);return isNaN(d)?(s||""):d.toLocaleDateString()+" "+d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}catch(_){return s||""}}
+function inboxSnippet(m){return String(m.message||"").replace(/\s+/g," ").trim().slice(0,90)}
+function setInboxFilter(f){inboxFilter=f;inboxPage=0;inboxSelected.clear();document.querySelectorAll("#inbox [data-ifilter]").forEach(b=>b.className=b.dataset.ifilter===f?"":"light");renderInbox()}
+async function loadInbox(){const list=$("inboxList");if(!list)return;list.innerHTML="Loading inbox...";try{inboxAll=await api("/api/inbox");inboxPage=0;inboxSelected.clear();renderInbox();updateInboxBadge();loadBlockedSenders()}catch(e){list.innerHTML=`<p class='note'>${esc(e.message)}</p>`}}
+function inboxFiltered(){return inboxAll.filter(m=>{if(inboxFilter==="unread")return !m.is_read;if(inboxFilter==="new")return m.status==="new";if(inboxFilter==="contact")return m.message_type==="contact"||m.message_type==="service";if(inboxFilter==="orders")return m.message_type==="order";if(inboxFilter==="feedback")return m.message_type==="reader_feedback"||m.message_type==="subscriber";return true})}
+function updateInboxBadge(){const el=$("inboxCount");if(!el)return;const n=inboxAll.filter(m=>!m.is_read).length;el.textContent=n?`(${n})`:""}
+function renderInbox(){
+const list=$("inboxList");if(!list)return;
+const items=inboxFiltered(),pages=Math.max(1,Math.ceil(items.length/INBOX_PAGE_SIZE));
+if(inboxPage>=pages)inboxPage=pages-1;
+if(!items.length){list.innerHTML="<p class='note'>No messages here.</p>";return}
+const slice=items.slice(inboxPage*INBOX_PAGE_SIZE,inboxPage*INBOX_PAGE_SIZE+INBOX_PAGE_SIZE);
+let html=slice.map(m=>{
+const label=inboxTypeLabel(m.message_type);
+const statusLabels={new:"New",open:"Open",in_progress:"In Progress",resolved:"Resolved",archived:"Archived"};
+const statusOpts=["new","open","in_progress","resolved","archived"].map(s=>`<option value="${s}"${m.status===s?" selected":""}>${statusLabels[s]}</option>`).join("");
+return `<div class="inbox-row${m.is_read?"":" unread"}" data-id="${m.id}">`
++`<input type="checkbox" class="inbox-sel" data-sel="${m.id}"${inboxSelected.has(m.id)?" checked":""} title="Select this message">`
++`<div class="inbox-main"><div><strong>${esc(m.name||"Unknown")}</strong> <small class="note">· ${esc(label)}</small></div>`
++`<div>${esc(m.subject||"(no subject)")}</div>`
++`<small class="note inbox-snippet">${esc(inboxSnippet(m))}</small></div>`
++`<div class="inbox-meta"><small class="note inbox-date">${esc(inboxDate(m.created_at))}</small>`
++`<button type="button" class="danger inbox-del" data-del="${m.id}" title="Delete this message">✕</button></div></div>`
++`<div class="inbox-detail" data-id="${m.id}" hidden><div class="preview"><p style="white-space:pre-wrap;margin-top:0">${esc(m.message||"")}</p>`
++`<p><small class="note">${esc(label)} · from ${esc(m.name||"Unknown")} &lt;${esc(m.email||"")}&gt; · ${esc(inboxDate(m.created_at))}${m.post_id?` · Post ${esc(m.post_id)}`:""}${m.chapter_id?` · Chapter ${esc(m.chapter_id)}`:""}</small></p>`
++`<div class="actions" style="margin-top:10px"><select data-status-for="${m.id}">${statusOpts}</select><button type="button" class="light" data-reply="${m.id}">Reply</button><button type="button" class="light" data-block="${m.id}">Block sender</button><button type="button" class="light" data-markunread="${m.id}">Mark unread</button><button type="button" class="danger" data-del="${m.id}">Delete</button></div>`
++`</div></div>`}).join("");
+if(pages>1){html+=`<div style="display:flex;gap:8px;align-items:center;justify-content:center;margin-top:10px"><button type="button" class="light" data-ipg="prev"${inboxPage===0?" disabled":""}>← Prev</button><span class="note">${inboxPage+1} / ${pages}</span><button type="button" class="light" data-ipg="next"${inboxPage===pages-1?" disabled":""}>Next →</button></div>`}
+list.innerHTML=html;
+list.onclick=async e=>{
+const delBtn=e.target.closest("button[data-del]");
+if(delBtn){deleteInboxMessage(+delBtn.dataset.del);return}
+const sel=e.target.closest("input.inbox-sel");
+if(sel){const sid=+sel.dataset.sel;if(sel.checked)inboxSelected.add(sid);else inboxSelected.delete(sid);renderInboxTools();return}
+const rp=e.target.closest("[data-reply]");
+if(rp){const mm=inboxAll.find(x=>x.id===+rp.dataset.reply);if(mm&&mm.email)location.href="mailto:"+mm.email+"?subject="+encodeURIComponent("Re: "+(mm.subject||""));return}
+const bl=e.target.closest("[data-block]");
+if(bl){blockInboxSender(+bl.dataset.block);return}
+const pg=e.target.closest("[data-ipg]");
+if(pg){if(pg.dataset.ipg==="prev"&&inboxPage>0)inboxPage--;else if(pg.dataset.ipg==="next")inboxPage++;renderInbox();return}
+const mu=e.target.closest("[data-markunread]");
+if(mu){markInboxUnread(+mu.dataset.markunread);return}
+const row=e.target.closest(".inbox-row");
+if(row){toggleInboxDetail(+row.dataset.id)}
+};
+list.onchange=e=>{
+const sel=e.target.closest("select[data-status-for]");
+if(sel){updateInboxStatus(+sel.dataset.statusFor,sel.value)}
+};
+renderInboxTools();
+}
+function renderInboxTools(){
+const t=$("inboxTools");if(!t)return;
+const items=inboxFiltered(),n=inboxSelected.size;
+const allChecked=items.length>0&&items.every(m=>inboxSelected.has(m.id));
+let html=`<label class="note" style="display:inline-flex;align-items:center;gap:6px;margin-right:12px;cursor:pointer"><input type="checkbox" data-selall${allChecked?" checked":""} style="width:18px;height:18px"> Select all</label>`;
+if(n>0){html+=`<span class="note" style="margin-right:8px">${n} selected</span><button type="button" class="danger" data-bulk="del">Delete selected</button> <button type="button" class="light" data-bulk="read">Mark read</button> <button type="button" class="light" data-bulk="clear">Clear</button>`}
+html+=`<span class="note" style="margin-left:10px">${items.length} message${items.length===1?"":"s"}</span>`;
+t.innerHTML=html;
+t.onclick=async e=>{
+const sa=e.target.closest("[data-selall]");
+if(sa){const ids=inboxFiltered().map(m=>m.id);if(sa.checked)ids.forEach(id=>inboxSelected.add(id));else ids.forEach(id=>inboxSelected.delete(id));renderInbox();return}
+const b=e.target.closest("[data-bulk]");
+if(!b)return;
+const ids=[...inboxSelected];
+if(b.dataset.bulk==="clear"){inboxSelected.clear();renderInbox();return}
+if(!ids.length)return;
+if(b.dataset.bulk==="del"){
+if(!confirm(`Delete ${ids.length} message${ids.length===1?"":"s"} permanently?`))return;
+try{await Promise.all(ids.map(id=>api(`/api/inbox/${id}`,{method:"DELETE"})));inboxAll=inboxAll.filter(m=>!inboxSelected.has(m.id));inboxSelected.clear();renderInbox();updateInboxBadge();showStatus("Messages deleted.")}catch(err){showStatus(err.message,true)}
+return}
+if(b.dataset.bulk==="read"){
+try{await Promise.all(ids.map(id=>api(`/api/inbox/${id}`,{method:"PATCH",body:JSON.stringify({})})));inboxAll.forEach(m=>{if(inboxSelected.has(m.id))m.is_read=1});inboxSelected.clear();renderInbox();updateInboxBadge()}catch(err){showStatus(err.message,true)}
+}
+};
+}
+async function toggleInboxDetail(id){
+const det=document.querySelector(`.inbox-detail[data-id="${id}"]`);
+const row=document.querySelector(`.inbox-row[data-id="${id}"]`);
+if(!det)return;
+const opening=det.hidden;
+det.hidden=!opening;
+if(opening){
+const m=inboxAll.find(x=>x.id===id);
+if(m&&!m.is_read){try{await api(`/api/inbox/${id}`,{method:"PATCH",body:JSON.stringify({})});m.is_read=1;if(row)row.classList.remove("unread");updateInboxBadge()}catch(_){}}
+}
+}
+async function blockInboxSender(id){
+const m=inboxAll.find(x=>x.id===id);
+const em=m&&m.email?m.email:"this sender";
+if(!confirm(`Block ${em}? Future messages from this email will be rejected, and this message will be deleted.`))return;
+try{
+await api(`/api/inbox/${id}/block-email`,{method:"POST"});
+await api(`/api/inbox/${id}`,{method:"DELETE"});
+inboxAll=inboxAll.filter(x=>x.id!==id);inboxSelected.delete(id);
+renderInbox();updateInboxBadge();loadBlockedSenders();
+showStatus("Sender blocked.");
+}catch(e){showStatus(e.message,true)}
+}
+async function loadBlockedSenders(){
+const box=$("blockedList");if(!box)return;
+try{
+const items=await api("/api/blocked-senders");
+const cc=$("blockedCount");if(cc)cc.textContent=items.length;
+box.innerHTML=items.length?items.map(b=>`<div class="card" style="padding:8px 12px;margin-bottom:6px"><span>${esc(b.email)}</span><button type="button" class="light" data-unblock="${esc(b.email)}">Unblock</button></div>`).join(""):"<p class='note'>No blocked senders.</p>";
+box.onclick=async e=>{const u=e.target.closest("[data-unblock]");if(!u)return;if(!confirm(`Unblock ${u.dataset.unblock}? They will be able to message you again.`))return;try{await api("/api/blocked-senders/"+encodeURIComponent(u.dataset.unblock),{method:"DELETE"});await loadBlockedSenders();showStatus("Sender unblocked.")}catch(err){showStatus(err.message,true)}};
+}catch(e){box.innerHTML=`<p class='note'>${esc(e.message)}</p>`}
+}
+async function deleteInboxMessage(id){
+if(!confirm("Delete this message permanently?"))return;
+try{await api(`/api/inbox/${id}`,{method:"DELETE"});inboxAll=inboxAll.filter(m=>m.id!==id);inboxSelected.delete(id);renderInbox();updateInboxBadge();showStatus("Message deleted.")}catch(e){showStatus(e.message,true)}
+}
+async function markInboxUnread(id){
+try{await api(`/api/inbox/${id}`,{method:"PATCH",body:JSON.stringify({is_read:0})});const m=inboxAll.find(x=>x.id===id);if(m)m.is_read=0;renderInbox();updateInboxBadge()}catch(e){showStatus(e.message,true)}
+}
+async function updateInboxStatus(id,status){
+try{await api(`/api/inbox/${id}`,{method:"PATCH",body:JSON.stringify({status})});const m=inboxAll.find(x=>x.id===id);if(m){m.status=status;m.is_read=1}renderInbox();updateInboxBadge();showStatus("Inbox status updated.")}catch(e){showStatus(e.message,true)}
+}
+function renderAnalytics(d){const canvas=$("viewsChart");if(!canvas)return;const ctx=canvas.getContext("2d"),ratio=window.devicePixelRatio||1;const w=Math.max(320,canvas.clientWidth||700),h=220;canvas.width=w*ratio;canvas.height=h*ratio;ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);const points=d.daily||[],dataMax=Math.max(1,...points.map(x=>Number(x.views)||0)),yTicks=(d.ticks&&d.ticks.length?d.ticks:null),yMax=yTicks?yTicks[yTicks.length-1]:(d.ymax||dataMax),left=42,right=12,top=15,bottom=32,cw=w-left-right,ch=h-top-bottom;ctx.strokeStyle="#C9B78F";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(left,top);ctx.lineTo(left,h-bottom);ctx.lineTo(w-right,h-bottom);ctx.stroke();if(points.length){ctx.strokeStyle="#5C4033";ctx.lineWidth=2;ctx.beginPath();points.forEach((p,i)=>{const x=left+(points.length===1?cw/2:(i/(points.length-1))*cw),y=top+ch-(Number(p.views)/yMax)*ch;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke();ctx.fillStyle="#5C4033";points.forEach((p,i)=>{const x=left+(points.length===1?cw/2:(i/(points.length-1))*cw),y=top+ch-(Number(p.views)/yMax)*ch;ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);ctx.fill()});ctx.strokeStyle="#2F7E6E";ctx.lineWidth=2;ctx.beginPath();points.forEach((p,i)=>{const x=left+(points.length===1?cw/2:(i/(points.length-1))*cw),y=top+ch-(Number(p.visitors||0)/yMax)*ch;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke();ctx.fillStyle="#2F7E6E";points.forEach((p,i)=>{const x=left+(points.length===1?cw/2:(i/(points.length-1))*cw),y=top+ch-(Number(p.visitors||0)/yMax)*ch;ctx.beginPath();ctx.arc(x,y,2.5,0,Math.PI*2);ctx.fill()});ctx.font="11px Georgia";ctx.textAlign="left";const lx=w-right-128,ly=top+5;ctx.strokeStyle="#5C4033";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(lx,ly-3);ctx.lineTo(lx+16,ly-3);ctx.stroke();ctx.fillStyle="#24333B";ctx.fillText("Views",lx+21,ly);ctx.strokeStyle="#2F7E6E";ctx.beginPath();ctx.moveTo(lx+66,ly-3);ctx.lineTo(lx+82,ly-3);ctx.stroke();ctx.fillStyle="#24333B";ctx.fillText("Visitors",lx+87,ly);ctx.fillStyle="#6F6257";if(points.length<=13){ctx.font=points.length>8?"10px Georgia":"12px Georgia";ctx.textAlign="center";points.forEach((p,i)=>{if(i<points.length-1){ctx.fillText(String(p.label||p.day||""),left+(points.length===1?cw/2:(i/(points.length-1))*cw),h-8)}});const _lp=points[points.length-1];if(points.length===1){ctx.fillText(String(_lp.label||_lp.day||""),left+cw/2,h-8)}else{ctx.textAlign="right";ctx.fillText(String(_lp.label||_lp.day||""),w-right,h-8)}ctx.textAlign="left"}else{ctx.font="10px Georgia";ctx.textAlign="center";var tickStride=Math.max(1,Math.ceil((points.length-1)/6));for(var tickI=0;tickI<points.length;tickI+=tickStride){var tickP=points[tickI];var tx=left+(tickI/(points.length-1))*cw;ctx.fillText(String(tickP.label||tickP.day||""),tx,h-8);var lastTX=tx}var tickLast=points[points.length-1];if((points.length-1)%tickStride!==0&&(w-right)-lastTX>44){ctx.textAlign="right";ctx.fillText(String(tickLast.label||tickLast.day||""),w-right,h-8)}ctx.textAlign="left"}ctx.font="10px Georgia";ctx.textAlign="right";const yTickVals=yTicks&&yTicks.length?yTicks:[0,dataMax];yTickVals.forEach(v=>{const yy=top+ch-(Number(v)/yMax)*ch;ctx.strokeStyle="#EDE3CB";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(w-right,yy);ctx.stroke();ctx.fillStyle="#6F6257";ctx.fillText(String(v),left-6,yy+3)});ctx.textAlign="left"}else{ctx.fillStyle="#6F6257";ctx.font="15px Georgia";ctx.fillText("No visitor views recorded for this period yet.",left,top+40)}const apEl=$("analyticsPosts");if(d.posts&&d.posts.length){window.renderPagedAnalyticsList(apEl,d.posts,x=>`<div class="card"><div><strong>${esc(x.title)}</strong><br><small>${esc(x.category||"")}</small></div><strong>${x.views}</strong></div>`)}else{apEl.innerHTML="<p class='note'>No content views yet.</p>"}const srcEl=$("analyticsSources");if(srcEl){if(d.traffic_sources&&d.traffic_sources.length){const det=d.source_details||[];srcEl.innerHTML=d.traffic_sources.map(x=>{const subs=det.filter(y=>y.source===x.source&&y.domain).sort((a,b)=>b.views-a.views).slice(0,5);const subHtml=subs.length?`<div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--line)">${subs.map(z=>`<div style="display:flex;justify-content:space-between;font-size:.85rem;padding:2px 0"><span>${esc(z.domain)}</span><span>${z.views}</span></div>`).join("")}</div>`:"";return `<div class="card" style="display:block"><div style="display:flex;justify-content:space-between;align-items:center"><div><strong>${esc(x.source)}</strong></div><strong>${x.views}</strong></div>${subHtml}</div>`}).join("")}else{srcEl.innerHTML="<p class='note'>No source data yet.</p>"}}renderPlaces("analyticsCountries",d.countries,"region");renderPlaces("analyticsStates",d.us_states,"state");renderRegularVisitors(d.regular_visitors||[],d.regulars||0)}
+function placeName(code,kind){if(kind==="state"){const s={AL:"Alabama",AK:"Alaska",AZ:"Arizona",AR:"Arkansas",CA:"California",CO:"Colorado",CT:"Connecticut",DE:"Delaware",DC:"Washington, D.C.",FL:"Florida",GA:"Georgia",HI:"Hawaii",ID:"Idaho",IL:"Illinois",IN:"Indiana",IA:"Iowa",KS:"Kansas",KY:"Kentucky",LA:"Louisiana",ME:"Maine",MD:"Maryland",MA:"Massachusetts",MI:"Michigan",MN:"Minnesota",MS:"Mississippi",MO:"Missouri",MT:"Montana",NE:"Nebraska",NV:"Nevada",NH:"New Hampshire",NJ:"New Jersey",NM:"New Mexico",NY:"New York",NC:"North Carolina",ND:"North Dakota",OH:"Ohio",OK:"Oklahoma",OR:"Oregon",PA:"Pennsylvania",RI:"Rhode Island",SC:"South Carolina",SD:"South Dakota",TN:"Tennessee",TX:"Texas",UT:"Utah",VT:"Vermont",VA:"Virginia",WA:"Washington",WV:"West Virginia",WI:"Wisconsin",WY:"Wyoming"};return s[code]||code}try{return new Intl.DisplayNames(["en"],{type:"region"}).of(code)||code}catch(_){return code}}
+function renderPlaces(id,rows,kind){const el=document.getElementById(id);if(!el)return;if(!rows||!rows.length){el.innerHTML="<p class='note'>No location data yet.</p>";return}el.innerHTML=rows.map(x=>`<div class="card" style="padding:8px 12px"><strong>${esc(placeName(x.code,kind))}</strong><span style="white-space:nowrap">${Number(x.unique_visitors)} ${Number(x.unique_visitors)===1?"visitor":"visitors"}</span></div>`).join("")}
+function renderRegularVisitors(rows,total){
+  const el=document.getElementById('analyticsRegulars');
+  if(!el)return;
+  const wasOpen=new Set(Array.from(el.querySelectorAll('details[open]')).map(function(d){return d.dataset.streak}));
+  el.replaceChildren();
+  if(!Array.isArray(rows)||rows.length===0){
+    const empty=document.createElement('p');
+    empty.className='note';
+    empty.textContent=Number(total)>0?'Regular visitor details could not be loaded.':'No regular visitors meet this definition in the last 30 days.';
+    el.appendChild(empty);
+    return;
+  }
+  const visitors=function(n){return n+' '+(n===1?'visitor':'visitors')};
+  const groups=new Map();
+  rows.forEach(function(x){
+    const months=Math.max(0,Number(x.longest_month_streak)||0);
+    if(!groups.has(months))groups.set(months,[]);
+    groups.get(months).push(x);
+  });
+  Array.from(groups.keys()).sort(function(a,b){return b-a}).forEach(function(months){
+    const list=groups.get(months);
+    const box=document.createElement('details');
+    box.className='card regular-visitor-card';
+    box.style.display='block';
+    box.style.padding='10px 12px';
+    box.dataset.streak=String(months);
+    box.open=wasOpen.has(String(months));
+    const head=document.createElement('summary');
+    head.style.cursor='pointer';
+    const title=document.createElement('strong');
+    title.textContent=(months?months+' consecutive '+(months===1?'month':'months'):'No streak data yet')+': '+visitors(list.length);
+    head.appendChild(title);
+    const ranges=new Set(list.map(function(x){return x.streak_range||''}));
+    const sub=document.createElement('div');
+    sub.className='note';
+    sub.style.fontStyle='normal';
+    sub.textContent=(ranges.size===1&&list[0].streak_range?list[0].streak_range+' \u00b7 ':'')+'Tap for locations';
+    head.appendChild(sub);
+    box.appendChild(head);
+    const places=new Map();
+    list.forEach(function(x){
+      const countryCode=String(x.country||'').toUpperCase();
+      const regionCode=String(x.region||'').toUpperCase();
+      let location='';
+      if(countryCode){
+        const country=placeName(countryCode,'country');
+        location=countryCode==='US'&&regionCode?placeName(regionCode,'state')+', '+country:country;
+      }
+      places.set(location,(places.get(location)||0)+1);
+    });
+    Array.from(places.entries()).sort(function(a,b){
+      return (!a[0])-(!b[0])||b[1]-a[1]||a[0].localeCompare(b[0]);
+    }).forEach(function(entry){
+      const line=document.createElement('div');
+      line.style.display='flex';
+      line.style.justifyContent='space-between';
+      line.style.gap='8px';
+      line.style.borderTop='1px solid var(--line)';
+      line.style.padding='6px 0';
+      line.style.marginTop='6px';
+      const name=document.createElement('span');
+      name.style.minWidth='0';
+      name.style.overflowWrap='anywhere';
+      name.textContent=entry[0]||'Location not recorded yet';
+      const n=document.createElement('span');
+      n.style.whiteSpace='nowrap';
+      n.textContent=visitors(entry[1]);
+      line.append(name,n);
+      box.appendChild(line);
+    });
+    el.appendChild(box);
+  });
+  if(Number(total)>rows.length){const note=document.createElement('p');note.className='note';note.textContent='Details are available for '+rows.length+' of '+Number(total)+' regular visitors.';el.appendChild(note)}
+}
+function setStatsTab(t){const po=document.getElementById("statsPaneOverview"),ps=document.getElementById("statsPaneSources"),pt=document.getElementById("statsPaneStore");if(po)po.style.display=(t==="overview"?"":"none");if(ps)ps.style.display=(t==="sources"?"":"none");if(pt)pt.style.display=(t==="store"?"":"none");const bo=document.getElementById("statsTabOverview"),bs=document.getElementById("statsTabSources"),bt=document.getElementById("statsTabStore");if(bo)bo.className=(t==="overview"?"":"light");if(bs)bs.className=(t==="sources"?"":"light");if(bt)bt.className=(t==="store"?"":"light");try{localStorage.setItem("statsAdminTab",t)}catch(_){};if(t==="store")loadStoreStats(window.statsPeriod||"30");else if(window.statsPeriod&&window.loadStats&&window.statsPeriod!==window.analyticsPeriod)loadStats(window.statsPeriod);}
+function setStatsPeriod(p,btn){window.statsPeriod=p;
+try{
+var container=btn?btn.parentElement:document.querySelector('.actions');
+if(container){var btns=container.querySelectorAll('button');for(var i=0;i<btns.length;i++){btns[i].classList.remove('active');btns[i].style.background='';btns[i].style.fontWeight='';}}
+if(btn){btn.classList.add('active');btn.style.background='var(--gold,#C9B78F)';btn.style.fontWeight='bold';}
+}catch(_){}
+var t="overview";try{t=localStorage.getItem("statsAdminTab")||"overview"}catch(_){};
+if(t==="store"){loadStoreStats(p)}else{loadStats(p)}}
+(function(){const bo=document.getElementById("statsTabOverview"),bs=document.getElementById("statsTabSources"),bt=document.getElementById("statsTabStore");if(bo)bo.addEventListener("click",function(){setStatsTab("overview")});if(bs)bs.addEventListener("click",function(){setStatsTab("sources")});if(bt)bt.addEventListener("click",function(){setStatsTab("store")});try{const t=localStorage.getItem("statsAdminTab");if(t==="sources")setStatsTab("sources");else if(t==="store")setStatsTab("store")}catch(_){}})();function drawStoreChart(canvas,points){
+if(!canvas)return;var ctx=canvas.getContext("2d"),ratio=window.devicePixelRatio||1;
+var w=Math.max(320,canvas.clientWidth||700),h=220;canvas.width=w*ratio;canvas.height=h*ratio;
+ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);
+var dataMax=Math.max(1,...points.map(function(x){return Number(x.views)||0}));
+var left=42,right=12,top=15,bottom=32,cw=w-left-right,ch=h-top-bottom;
+ctx.strokeStyle="#C9B78F";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(left,top);ctx.lineTo(left,h-bottom);ctx.lineTo(w-right,h-bottom);ctx.stroke();
+if(!points.length){ctx.fillStyle="#6F6257";ctx.font="15px Georgia";ctx.fillText("No store views recorded for this period yet.",left,top+40);return;}
+ctx.strokeStyle="#EDE3CB";ctx.fillStyle="#6F6257";ctx.font="10px Georgia";ctx.textAlign="right";
+[0,Math.round(dataMax/2),dataMax].forEach(function(v){var yy=top+ch-(v/dataMax)*ch;ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(w-right,yy);ctx.stroke();ctx.fillText(String(v),left-6,yy+3);});
+ctx.strokeStyle="#5C4033";ctx.lineWidth=2;ctx.beginPath();
+points.forEach(function(p,i){var x=left+(points.length===1?cw/2:(i/(points.length-1))*cw),y=top+ch-(Number(p.views)/dataMax)*ch;i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+ctx.stroke();ctx.fillStyle="#5C4033";
+points.forEach(function(p,i){var x=left+(points.length===1?cw/2:(i/(points.length-1))*cw),y=top+ch-(Number(p.views)/dataMax)*ch;ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);ctx.fill();});
+ctx.fillStyle="#6F6257";ctx.textAlign="center";
+var stride=Math.max(1,Math.ceil(points.length/8));
+points.forEach(function(p,i){if(i%stride===0||i===points.length-1){var x=left+(points.length===1?cw/2:(i/(points.length-1))*cw);var d=String(p.date||"");var lbl=d.slice(5);if(d.indexOf("T")>=0){var hh=parseInt(d.slice(11,13),10);lbl=(hh%12===0?12:hh%12)+" "+(hh<12?"AM":"PM");}ctx.fillText(lbl,x,h-8);}});
+ctx.textAlign="left";
+}
+async function loadStoreStats(period){period=period||window.statsPeriod||"30";window.statsPeriod=period;if(window.markStatsPeriod)window.markStatsPeriod(period);if(window.statsStatus)window.statsStatus("Loading store numbers…");
+try{
+var pd=period==="1"?"day":period==="7"?"7d":period==="90"?"90d":period==="365"?"1y":period==="all"?"all":"30d";var d=await api("/api/analytics/store?period="+pd+"&_="+Date.now(),{cache:"no-store"});
+if(!d||window.statsPeriod!==period)return;if(window.statsStatus)window.statsStatus("");
+var sp=document.getElementById("statStorePosted");
+if(sp)sp.textContent=d.books_posted||0;
+var ss=document.getElementById("statStoreSold");
+if(ss)ss.textContent=d.books_sold||0;
+var sv=document.getElementById("statStoreViews");
+if(sv)sv.textContent=d.store_views||0;
+drawStoreChart(document.getElementById("storeViewsChart"),d.store_daily||[]);
+var tb=document.getElementById("storeTopBooks");
+if(tb){
+if(d.top_books&&d.top_books.length){
+var html="";
+for(var i=0;i<d.top_books.length;i++){
+var b=d.top_books[i];
+html+='<div class="card"><div><strong>'+esc(b.title)+'</strong><br><small>'+esc(b.author||"")+'</small></div><strong>'+b.views+'</strong></div>';
+}
+tb.innerHTML=html;
+}else{
+var ph="<p class='note'>No book page views in this period yet. Note: your own visits don't count while you're logged in as admin.</p>";
+if(d.store_paths&&d.store_paths.length){
+ph+="<p class='note' style='margin-top:10px'>Where the store views went:</p>";
+for(var j=0;j<d.store_paths.length;j++){
+var sp=d.store_paths[j];
+ph+='<div class="card"><div><small>'+esc(sp.path)+'</small></div><strong>'+sp.views+'</strong></div>';
+}
+}
+tb.innerHTML=ph;
+}
+}
+}catch(e){showStatus(e.message,true)}
+}
+let _rzW=window.innerWidth,_rzT=null;window.addEventListener('resize',()=>{if(window.innerWidth===_rzW)return;_rzW=window.innerWidth;clearTimeout(_rzT);_rzT=setTimeout(()=>{if(window.analyticsPeriod&&$("stats")&&!$("stats").classList.contains('hidden'))loadStats(window.analyticsPeriod)},300)});async function refreshCounts(){const results=await Promise.allSettled([api(urls.drafts),api(urls.published),api(urls.manuscripts)]),[drafts,published,manuscripts]=results;if(drafts.status==="fulfilled"){$("draftCount").textContent=drafts.value.length;const draftStat=$("statDrafts");if(draftStat)draftStat.textContent=drafts.value.length}if(published.status==="fulfilled"&&!window.analyticsPeriod)$("statPublished").textContent=(published.value.total??published.value.length);if(manuscripts.status==="fulfilled"&&!window.analyticsPeriod)$("statBooks").textContent=(manuscripts.value.books||[]).length}
+function cabinetTag(p){return p.category==="curiosity"?(p.cabinet_section==="environmental"?" — Environmental":p.cabinet_section==="books"?" — Books":" — Miscellaneous"):""}function cat(c){return{journalism:"Journalism",curations:"Book Curations",reviews:"Book Reviews",curiosity:"Curiosity Cabinet",astrology:"Astrology",kwsnyderwriting:"K. W. Snyder Writing",kw_short_stories:"K. W. Snyder Writing — Short Stories",kw_poems:"K. W. Snyder Writing — Poems",kw_vignettes:"K. W. Snyder Writing — Vignettes"}[c]||"Site Page"}function esc(v){const d=document.createElement("div");d.textContent=v??"";return d.innerHTML}
+window.addEventListener("DOMContentLoaded",()=>{syncAccess();refreshCounts();loadDrafts();loadPublished();loadBooks();loadSiteSyncTokens();setupAdminPush();});
+</script>
+<script src="{{ url_for('static', filename='editor_toggles.js') }}?v=2"></script>
+</body>
+</html>
