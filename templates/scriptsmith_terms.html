@@ -8,6 +8,8 @@
 body{font-family:Georgia,serif;max-width:720px;margin:0 auto;padding:20px;line-height:1.7;color:#2c2c2c}
 h1{color:#5C4033}h2{color:#5C4033;margin-top:2em}
 </style>
+{% if literal_footer_banner %}<link rel="stylesheet" href="{{ url_for('static', filename='literal-banner-footer.css') }}">
+<style>@media (min-width:792px){.literal-banner-footer{width:728px;margin-left:-4px}}</style>{% endif %}
 </head>
 <body>
 <h1>ScriptSmith Terms of Service</h1>
@@ -55,5 +57,11 @@ h1{color:#5C4033}h2{color:#5C4033;margin-top:2em}
 
 <h2>12. Contact</h2>
 <p>Questions about these terms: <a href="mailto:snyderscriptorium@gmail.com">snyderscriptorium@gmail.com</a></p>
+{% if literal_footer_banner %}
+<aside class="literal-banner-footer" aria-label="Footer advertisement">
+<p>Advertisement</p>
+{% include 'ads/rectangle.html' if literal_footer_banner == 'rectangle' else literal_footer_banner %}
+</aside>
+{% endif %}
 </body>
 </html>

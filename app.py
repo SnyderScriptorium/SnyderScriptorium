@@ -239,6 +239,7 @@ _BANNER_FOOTER_ENDPOINTS = frozenset({
     'curiosity_cabinet', 'astrology', 'view_post', 'about', 'find_us', 'contact',
     'services', 'merch_shop', 'site_search', 'kwsnyderwriting_membership',
     'membership_terms', 'scriptsmith_beta',
+    'scriptsmith_privacy', 'scriptsmith_terms',
     'store.store_home', 'store.store_shelf', 'store.store_book',
 })
 _BANNER_BOOKSTORE_ENDPOINTS = frozenset({
