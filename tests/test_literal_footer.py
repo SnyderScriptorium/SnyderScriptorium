@@ -67,7 +67,9 @@ class LiteralFooterTests(unittest.TestCase):
                 for headers in (self.desktop, self.mobile, {}):
                     r = c.get(route, base_url=self.host, headers=headers)
                     self.assertEqual(r.status_code, 200, route)
-                    self.assertEqual(r.data.count(b'https://bauval.org/22/'), 1,
+                    # Journalism posts also carry the side unit on wide desktops.
+                    side = route.startswith('/blog/post/') and headers == self.desktop
+                    self.assertEqual(r.data.count(b'https://bauval.org/22/'), 2 if side else 1,
                                      (route, headers))
                     self.assertIn(b'aria-label="Footer advertisement"', r.data, route)
                     self.assertIn(b'reader-support.js', r.data, route)
