@@ -1,0 +1,11 @@
+{% if literal_side_banner %}
+<div class="rail-side-ad" role="complementary" aria-label="Side advertisement">
+<template id="side-ad-code">{% include 'ads/skyscraper.html' %}</template>
+<script>
+/* Sidebar layout only (same 760px breakpoint as the menu). Never on the phone layout. */
+if (!window.matchMedia('(max-width: 760px)').matches) {
+  document.write('<p>Advertisement</p>' + document.getElementById('side-ad-code').innerHTML);
+}
+</script>
+</div>
+{% endif %}

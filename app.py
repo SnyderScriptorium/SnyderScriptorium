@@ -279,9 +279,9 @@ def literal_banner_footer():
             unit = 'rectangle'
         if is_bookstore:
             top_unit = 'ads/mobile.html'
-        # Slim 160x600 in the column under the menu, halfway down every article. The page itself
+        # Slim 160x600 in the column under the menu, halfway down every article and the Journalism list. The page itself
         # loads it only when the sidebar layout is showing (her request, Dec 31).
-        side = request.endpoint == 'view_post'
+        side = request.endpoint in {'view_post', 'journalism'}
     return {'literal_footer_banner': unit, 'literal_top_banner': top_unit,
             'literal_side_banner': side}
 

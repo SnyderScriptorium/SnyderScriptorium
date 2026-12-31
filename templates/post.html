@@ -7,15 +7,7 @@
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"BlogPosting","headline":{{ post['title']|tojson }},"description":{{ self.meta_description()|trim|striptags|tojson }},"datePublished":{{ iso_date|tojson }},"mainEntityOfPage":"https://www.snyderscriptorium.com/blog/post/{{ post['id'] }}","author":{"@type":"Person","name":"K. W. Snyder"},"publisher":{"@type":"Organization","name":"Snyder Scriptorium"}}
 </script>
-{% if literal_side_banner %}
-<style>
-@media (min-width:761px){.hearth-rail{display:flex;flex-direction:column}}
-.rail-side-ad{width:160px;margin:auto;padding:40px 0;text-align:center;color:#5e5242}
-.rail-side-ad p{margin:0 0 7px;font:600 11px/1.25 system-ui,sans-serif;text-transform:uppercase;letter-spacing:.12em}
-.rail-side-ad iframe{display:block;margin:auto;border:0}
-@media (max-width:760px){.rail-side-ad{display:none}}
-</style>
-{% endif %}
+{% include 'ads/rail_style.html' %}
 {% if post['id'] == 17 %}
 {# Moltbook picture: shrink to fit phones, whole image, same proportions. #}
 <style>@media (max-width:760px){.preview img{max-width:100% !important;height:auto !important}}</style>
@@ -51,15 +43,5 @@
 </article>
 {% endblock %}
 {% block rail_extra %}
-{% if literal_side_banner %}
-<div class="rail-side-ad" role="complementary" aria-label="Side advertisement">
-<template id="side-ad-code">{% include 'ads/skyscraper.html' %}</template>
-<script>
-/* Sidebar layout only (same 760px breakpoint as the menu). Never on the phone layout. */
-if (!window.matchMedia('(max-width: 760px)').matches) {
-  document.write('<p>Advertisement</p>' + document.getElementById('side-ad-code').innerHTML);
-}
-</script>
-</div>
-{% endif %}
+{% include 'ads/rail_side.html' %}
 {% endblock %}
