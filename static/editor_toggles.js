@@ -5,6 +5,7 @@
 (function () {
   'use strict';
   const TOGGLES = { B: 'bold', I: 'italic', U: 'underline', S: 'strikeThrough', Highlight: 'highlight' };
+  const STATES = { Left: 'justifyLeft', Center: 'justifyCenter', Right: 'justifyRight', Justify: 'justifyFull', '\u2022 List': 'insertUnorderedList', '1. List': 'insertOrderedList' };
   const TAGS = { bold: 'b', italic: 'i', underline: 'u', strikeThrough: 's', highlight: 'span' };
   const MARK = '#fff176';
   const ZW = '\u200b';
@@ -86,9 +87,17 @@
       const ed = editorOf(bar);
       if (!ed) return;
       const here = inside(ed);
+      const now = bar.querySelector('button[data-menu]') && ed.offsetParent ? current(ed) : null;
+      if (now) bar.querySelectorAll('button[data-menu]').forEach(b => {
+        const kind = b.dataset.menu, value = now[kind.toLowerCase()];
+        const text = (value || (kind === 'Size' ? '\u2013' : 'Mixed')) + ' \u25be';
+        if (b.textContent !== text) b.textContent = text;
+        b.title = kind + (value ? ': ' + value : '');
+        b.setAttribute('aria-label', b.title);
+      });
       bar.querySelectorAll('button').forEach(b => {
-        const c = TOGGLES[b.textContent.trim()];
-        if (!c) return;
+        const label = b.textContent.trim(), c = TOGGLES[label] || STATES[label];
+        if (!c || b.closest('.snyder-menu')) return;
         const on = here && stateOf(ed, c);
         b.setAttribute('aria-pressed', String(on));
         b.style.boxShadow = on ? 'inset 0 0 0 3px #E8D9B5' : '';
@@ -141,19 +150,128 @@
   function changed(ed) { ed.dispatchEvent(new Event('input', { bubbles: true })); paint(); }
   function before(ed) { comeBack(ed); if (typeof window.edSaveState === 'function' && ed.id) window.edSaveState(ed.id); }
 
-  function setFont(ed, family) {
+  /* Font, size and colour. The new choice is written straight onto the highlighted
+     words and any older choice underneath is removed, so it can be changed again
+     and again, and the words stay highlighted. */
+  const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 48, 72];
+  const CAMEL = { 'font-family': 'fontFamily', 'font-size': 'fontSize', color: 'color' };
+  const FONTATTR = { 'font-family': 'face', 'font-size': 'size', color: 'color' };
+
+  function textNodes(root) {
+    const out = [], w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let t; while ((t = w.nextNode())) out.push(t);
+    return out;
+  }
+  function chosen(ed, range) {
+    return textNodes(ed).map(t => {
+      if (!t.data || !range.intersectsNode(t)) return null;
+      if (!t.data.trim() && /^(UL|OL|TABLE|TBODY|THEAD|TR)$/.test(t.parentNode.tagName)) return null;
+      const from = t === range.startContainer ? range.startOffset : 0;
+      const to = t === range.endContainer ? range.endOffset : t.length;
+      return to > from ? { t: t, from: from, to: to } : null;
+    }).filter(Boolean);
+  }
+  function strip(el, prop) {
+    el.style.removeProperty(prop);
+    if (prop === 'font-size') el.style.removeProperty('line-height');
+    if (el.tagName === 'FONT') el.removeAttribute(FONTATTR[prop]);
+    if (el.getAttribute('style') === '') el.removeAttribute('style');
+  }
+  function applyStyle(ed, prop, value) {
     before(ed);
     const s = window.getSelection();
-    if (s.isCollapsed) {
-      const span = document.createElement('span');
-      span.style.fontFamily = family;
-      span.textContent = ZW;
-      s.getRangeAt(0).insertNode(span);
-      setCaret(span.firstChild, 1);
-    } else {
-      document.execCommand('styleWithCSS', false, true);
-      document.execCommand('fontName', false, family);
-      document.execCommand('styleWithCSS', false, false);
+    if (!inside(ed)) return;
+    const range = s.getRangeAt(0);
+    if (range.collapsed) {
+      // Nothing highlighted: the choice applies to what is typed next.
+      let span = range.startContainer.nodeType === 3 ? range.startContainer.parentNode : range.startContainer;
+      if (!(span !== ed && span.tagName === 'SPAN' && !span.textContent.replace(/\u200b/g, '') && span.firstChild && span.firstChild.nodeType === 3)) {
+        span = document.createElement('span');
+        span.textContent = ZW;
+        range.insertNode(span);
+      }
+      span.style[CAMEL[prop]] = value;
+      setCaret(span.firstChild, span.firstChild.length);
+      changed(ed);
+      return;
+    }
+    const picked = chosen(ed, range).map(c => {
+      let t = c.t;
+      if (c.to < t.length) t.splitText(c.to);
+      if (c.from > 0) t = t.splitText(c.from);
+      return t;
+    });
+    if (!picked.length) return;
+    const all = new Set(picked), touched = new Set();
+    picked.forEach(t => {
+      for (let el = t.parentNode; el && el !== ed; el = el.parentNode) {
+        if (textNodes(el).every(x => !x.data || all.has(x))) { strip(el, prop); touched.add(el); }
+      }
+      let span = t.parentNode;
+      if (span === ed || span.tagName !== 'SPAN' || [...span.childNodes].some(n => n !== t && !(n.nodeType === 3 && !n.data))) {
+        span = document.createElement('span');
+        t.before(span);
+        span.appendChild(t);
+      }
+      span.style[CAMEL[prop]] = value;
+    });
+    // Remove wrappers that no longer do anything.
+    touched.forEach(el => {
+      if (el.tagName !== 'SPAN' || !el.isConnected || el.getAttribute('style')) return;
+      if ([...el.attributes].some(a => a.name !== 'data-size-marker' && a.name !== 'style')) return;
+      el.replaceWith(...el.childNodes);
+    });
+    const last_ = picked[picked.length - 1], again = document.createRange();
+    again.setStart(picked[0], 0);
+    again.setEnd(last_, last_.length);
+    s.removeAllRanges();
+    s.addRange(again);
+    changed(ed);
+  }
+  window.snyderApplyStyle = applyStyle;
+
+  /* The bar shows the font, size and style where the cursor is, like Google Docs. */
+  const firstFamily = f => f.split(',')[0].replace(/["']/g, '').trim();
+  const fontName = f => {
+    const first = firstFamily(f), hit = FONTS.find(x => firstFamily(x[1]).toLowerCase() === first.toLowerCase());
+    return hit ? hit[0] : first;
+  };
+  const sizeName = px => String(Math.round(parseFloat(px) * 0.75 * 2) / 2);
+  function current(ed) {
+    let els = [ed];
+    const range = inside(ed) ? window.getSelection().getRangeAt(0) : last.get(ed);
+    if (range && ed.contains(range.commonAncestorContainer)) {
+      const picked = range.collapsed ? [] : chosen(ed, range).filter(c => c.t.data.slice(c.from, c.to).replace(/[\s\u200b]/g, ''));
+      if (picked.length) els = picked.map(c => c.t.parentNode);
+      else {
+        let n = range.startContainer;
+        if (n.nodeType !== 1) n = n.parentNode;
+        else n = n.childNodes[range.startOffset] || n.childNodes[range.startOffset - 1] || n;
+        els = [n.nodeType === 1 ? n : n.parentNode];
+      }
+    }
+    const one = read => { const set = new Set(els.map(read)); return set.size === 1 ? [...set][0] : ''; };
+    return {
+      font: one(el => fontName(getComputedStyle(el).fontFamily)),
+      size: one(el => sizeName(getComputedStyle(el).fontSize)),
+      style: one(el => {
+        const b = el.closest('h1,h2,h3,blockquote');
+        return b && b !== ed && ed.contains(b) ? (b.tagName === 'BLOCKQUOTE' ? 'Quote' : 'Heading ' + b.tagName[1]) : 'Normal text';
+      })
+    };
+  }
+
+  // A heading or quote takes its own size, so sizes typed over it are cleared.
+  function setStyle(ed, tag) {
+    before(ed);
+    document.execCommand('formatBlock', false, tag);
+    if (inside(ed)) {
+      const range = window.getSelection().getRangeAt(0);
+      chosen(ed, range).map(c => c.t).concat(range.startContainer).forEach(t => {
+        const block = (t.nodeType === 1 ? t : t.parentNode).closest('h1,h2,h3,blockquote,div,p,li');
+        if (!block || block === ed || !ed.contains(block)) return;
+        [block, ...block.querySelectorAll('*')].forEach(el => strip(el, 'font-size'));
+      });
     }
     changed(ed);
   }
@@ -161,6 +279,9 @@
   function menu(label, items, pick) {
     const wrap = document.createElement('span'), button = document.createElement('button'), list = document.createElement('div');
     wrap.style.cssText = 'position:relative;display:inline-block';
+    wrap.className = 'snyder-menu';
+    button.dataset.menu = label;
+    button.title = label;
     button.type = 'button'; button.textContent = label + ' \u25be';
     list.style.cssText = 'display:none;position:absolute;z-index:10001;top:100%;left:0;width:260px;max-width:80vw;max-height:320px;overflow:auto;overscroll-behavior:contain;background:#fffdf8;border:1px solid #c9b78f;border-radius:7px;box-shadow:0 6px 18px rgba(40,30,20,.25)';
     items.forEach(([name, value, css]) => {
@@ -173,10 +294,11 @@
     button.addEventListener('click', e => {
       e.stopPropagation();
       const open = list.style.display === 'none';
+      document.querySelectorAll('.snyder-menu > div').forEach(other => { other.style.display = 'none'; });
       list.style.display = open ? 'block' : 'none';
       if (open) {
         list.style.left = '0';
-        const over = list.getBoundingClientRect().right - window.innerWidth + 8;
+        const over = list.getBoundingClientRect().right - document.documentElement.clientWidth + 8;
         if (over > 0) list.style.left = -over + 'px';
       }
     });
@@ -193,10 +315,15 @@
       if (!old) return;
       bar.dataset.extras = '1';
       old.style.display = 'none';
-      old.before(menu('Font', FONTS.map(f => [f[0], f[1], 'font-family:' + f[1]]), family => setFont(ed, family)));
-      old.before(menu('Style', STYLES.map(x => [x[0], x[1], x[1] === 'h1' ? 'font-size:1.6rem;font-weight:700' : x[1] === 'h2' ? 'font-size:1.35rem;font-weight:700' : x[1] === 'h3' ? 'font-weight:700' : x[1] === 'blockquote' ? 'font-style:italic' : '']), tag => {
-        before(ed); document.execCommand('formatBlock', false, tag); changed(ed);
-      }));
+      old.before(menu('Font', FONTS.map(f => [f[0], f[1], 'font-family:' + f[1]]), family => applyStyle(ed, 'font-family', family)));
+      const sizes = [...bar.querySelectorAll('select')].find(sel => sel.options[0] && sel.options[0].textContent.trim() === 'Size');
+      if (sizes) {
+        sizes.style.display = 'none';
+        const size = menu('Size', SIZES.map(n => [n + ' pt', n, '']), n => applyStyle(ed, 'font-size', n + 'pt'));
+        size.lastChild.style.width = '110px';
+        sizes.before(size);
+      }
+      old.before(menu('Style', STYLES.map(x => [x[0], x[1], x[1] === 'h1' ? 'font-size:1.6rem;font-weight:700' : x[1] === 'h2' ? 'font-size:1.35rem;font-weight:700' : x[1] === 'h3' ? 'font-weight:700' : x[1] === 'blockquote' ? 'font-style:italic' : '']), tag => setStyle(ed, tag)));
       const underline = [...bar.querySelectorAll('button')].find(b => b.textContent.trim() === 'U');
       if (!underline) return;
       const extra = ['S', 'Highlight'].map(text => {
@@ -205,11 +332,38 @@
         return b;
       });
       underline.after(...extra);
+      paint();
     });
   }
   // Run after the other editor scripts have set up their toolbars.
   setTimeout(extras, 700);
   setTimeout(extras, 2000);
+  // Refresh the bar after any other button, or when a draft or post is opened.
+  document.addEventListener('click', () => setTimeout(paint, 60));
+  document.querySelectorAll('.editor').forEach(ed => new MutationObserver(() => {
+    clearTimeout(ed._paint); ed._paint = setTimeout(paint, 120);
+  }).observe(ed, { childList: true }));
+
+  /* Alignment: pasted writing can carry its own hidden alignment inside a line,
+     which stops the buttons from working. Clear it, then align every chosen line. */
+  const ALIGN = { Left: 'left', Center: 'center', Right: 'right', Justify: 'justify' };
+  const LINE = 'div,p,li,h1,h2,h3,h4,blockquote,pre';
+  const linesIn = ed => {
+    const range = window.getSelection().getRangeAt(0);
+    const texts = range.collapsed ? [range.startContainer] : chosen(ed, range).map(c => c.t);
+    return new Set(texts.map(t => (t.nodeType === 1 ? t : t.parentNode).closest(LINE)).filter(b => b && b !== ed && ed.contains(b)));
+  };
+  function align(ed, side) {
+    before(ed);
+    if (!inside(ed)) return;
+    linesIn(ed).forEach(line => [line, ...line.querySelectorAll('*')].forEach(el => { strip(el, 'text-align'); el.removeAttribute('align'); }));
+    document.execCommand('justify' + (side === 'justify' ? 'Full' : side[0].toUpperCase() + side.slice(1)), false, null);
+    linesIn(ed).forEach(line => {
+      const got = getComputedStyle(line).textAlign;
+      if (got !== side && !(side === 'left' && got === 'start')) line.style.textAlign = side;
+    });
+    changed(ed);
+  }
 
   // Tapping a toolbar button must not take the cursor away.
   ['pointerdown', 'mousedown'].forEach(type => document.addEventListener(type, e => {
@@ -220,6 +374,8 @@
     const button = e.target.closest && e.target.closest('.toolbar button');
     if (!button) return;
     const command = TOGGLES[button.textContent.trim()], ed = editorOf(button.closest('.toolbar'));
+    const side = ALIGN[button.textContent.trim()];
+    if (side && ed) { e.preventDefault(); e.stopImmediatePropagation(); align(ed, side); paint(); return; }
     if (!command || !ed) return;
     e.preventDefault(); e.stopImmediatePropagation();
     comeBack(ed);
