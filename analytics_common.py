@@ -131,6 +131,21 @@ def traffic_source_label(referrer, utm_source=None):
 # Path classification
 # ---------------------------------------------------------------------------
 
+# Addresses a browser, app or search engine fetches by itself. Nobody reads
+# them, so they are not page views. (/go/... only redirects to the front page,
+# which is counted itself; /blog/video/... is the video file inside a post.)
+SITE_FILE_PATHS = frozenset((
+    "/manifest.webmanifest", "/sw.js", "/robots.txt", "/favicon.ico", "/ads.txt",
+    "/sitemap.xml", "/sitemap-blog.xml", "/sitemap-pages.xml",
+    "/scriptsmith-version.json",
+))
+
+
+def is_site_file(path):
+    path = (path or "").split("?")[0].rstrip("/")
+    return path in SITE_FILE_PATHS or path.startswith(("/go/", "/blog/video/"))
+
+
 def classify_path(path, store_slug_to_id=None):
     """Classify a request path for page_views.
 

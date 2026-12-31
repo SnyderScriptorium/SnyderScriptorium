@@ -8,7 +8,7 @@ import time
 import re
 
 from flask import jsonify, render_template, request
-from analytics_common import traffic_source_label
+from analytics_common import traffic_source_label, is_site_file
 from database import get_db, using_postgres
 from app import admin_required
 
@@ -21,7 +21,12 @@ LABELS = {
     "/index": "Home",
     "/home": "Home",
     "/blog/journalism": "Journalism",
-    "/services": "Services",
+    "/services": "Writing Services",
+    "/scriptsmith-beta": "ScriptSmith Beta Sign-up",
+    "/scriptsmith-privacy": "ScriptSmith Privacy Policy",
+    "/scriptsmith-terms": "ScriptSmith Terms",
+    "/scriptsmith-confirmed": "ScriptSmith Email Confirmed",
+    "/scriptsmith-reset-password": "ScriptSmith Password Reset",
     "/find-us": "Find Us",
     "/search": "Search",
     "/blog/bookcurations": "Book Curations",
@@ -236,6 +241,12 @@ def _build_regular_visitors(recent_rows, history_rows, known_keys=None):
     return result
 
 
+# Views recorded before site files and missing addresses stopped being counted
+# stay in the history; these say what they were.
+OLD_FILES_LABEL = "Site files (no longer counted)"
+OLD_ADDRESS_LABEL = "Missing or old addresses"
+
+
 def clean_path(path):
     value = str(path or "").split("?", 1)[0].rstrip("/")
     return value or "/"
@@ -248,6 +259,7 @@ def pretty_path(path):
 
 def label(path, typ, cat, title):
     path = clean_path(path)
+    if is_site_file(path): return OLD_FILES_LABEL
     if title and str(title).strip(): return str(title).strip()
     if path in LABELS: return LABELS[path]
     if path.startswith("/blog/post/"): return "Blog Post"
@@ -255,7 +267,7 @@ def label(path, typ, cat, title):
     if "/kwsnyderwriting/novel/" in path and "/chapter/" in path: return "Book Chapter"
     if "/kwsnyderwriting/novel/" in path: return "Novel"
     if str(cat) in {"site", "journal", "Journal"}:
-        return "K. W. Snyder Writing" if str(cat).lower() == "journal" else "Other pages"
+        return "K. W. Snyder Writing" if str(cat).lower() == "journal" else OLD_ADDRESS_LABEL
     return CATEGORIES.get(str(cat), pretty_path(path))
 
 
@@ -265,7 +277,7 @@ SECTION_PATHS = {
     "/blog/bookcurations": "Book Curations", "/blog/bookreviews": "Book Reviews",
     "/blog/curiosity_cabinet": "Curiosity Cabinet", "/blog/astrology": "Astrology",
     "/about": "About", "/about-us": "About", "/contact": "Contact",
-    "/services": "Services", "/merch": "Merch", "/find-us": "Find Us", "/search": "Search",
+    "/services": "Writing Services", "/merch": "Merch", "/find-us": "Find Us", "/search": "Search",
 }
 
 
@@ -273,6 +285,10 @@ def section_for(path, post_categories):
     """Section a viewed address belongs to, worked out from the address itself
     so older views are sorted correctly without rewriting any stored rows."""
     path = clean_path(path)
+    if is_site_file(path):
+        return OLD_FILES_LABEL
+    if path.startswith("/scriptsmith-"):
+        return "ScriptSmith"
     if path in SECTION_PATHS:
         return SECTION_PATHS[path]
     if path == "/store" or path.startswith("/store/"):
@@ -287,7 +303,7 @@ def section_for(path, post_categories):
         if category == "journalism":
             return "Journalism"
         return CATEGORIES.get(category, "Blog")
-    return "Other pages"
+    return OLD_ADDRESS_LABEL
 
 
 # Posts removed before their titles were saved on delete/unpublish.
