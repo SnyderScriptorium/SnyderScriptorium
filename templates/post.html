@@ -7,8 +7,24 @@
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"BlogPosting","headline":{{ post['title']|tojson }},"description":{{ self.meta_description()|trim|striptags|tojson }},"datePublished":{{ iso_date|tojson }},"mainEntityOfPage":"https://www.snyderscriptorium.com/blog/post/{{ post['id'] }}","author":{"@type":"Person","name":"K. W. Snyder"},"publisher":{"@type":"Organization","name":"Snyder Scriptorium"}}
 </script>
+{% if literal_side_banner and post['category'] == 'journalism' %}
+<style>
+.article-with-side{display:grid;grid-template-columns:minmax(0,780px) 160px;gap:24px;justify-content:center;align-items:start}
+.article-with-side>article{width:100%;margin:0 !important}
+.article-side-ad{width:160px;text-align:center;color:#5e5242}
+.article-side-ad p{margin:0 0 7px;font:600 11px/1.25 system-ui,sans-serif;text-transform:uppercase;letter-spacing:.12em}
+.article-side-ad iframe{display:block;margin:auto;border:0}
+@media (max-width:1279px){.article-with-side{display:block}.article-with-side>article{margin:0 auto !important}.article-side-ad{margin:28px auto 0}}
+</style>
+{% endif %}
+{% if post['id'] == 17 %}
+{# Moltbook picture: shrink to fit phones, whole image, same proportions. #}
+<style>@media (max-width:760px){.preview img{max-width:100% !important;height:auto !important}}</style>
+{% endif %}
 {% endblock %}
 {% block content %}
+{% set side_ad = literal_side_banner and post['category'] == 'journalism' %}
+{% if side_ad %}<div class="article-with-side">{% endif %}
 <article class="content-section" style="max-width:780px;margin:0 auto;">
   <p>
     {% if post['category'] in ['kwsnyderwriting', 'kw_short_stories', 'kw_poems', 'kw_vignettes'] %}
@@ -36,4 +52,11 @@
     {{ post['content']|safe }}
   </div>
 </article>
+{% if side_ad %}
+<aside class="article-side-ad" aria-label="Side advertisement">
+<p>Advertisement</p>
+{% include 'ads/skyscraper.html' %}
+</aside>
+</div>
+{% endif %}
 {% endblock %}
