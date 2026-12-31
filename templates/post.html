@@ -17,6 +17,10 @@
 @media (max-width:1279px){.article-with-side{display:block}.article-with-side>article{margin:0 auto !important}.article-side-ad{margin:28px auto 0}}
 </style>
 {% endif %}
+{% if post['id'] == 17 %}
+{# Moltbook picture: shrink to fit phones, whole image, same proportions. #}
+<style>@media (max-width:760px){.preview img{max-width:100% !important;height:auto !important}}</style>
+{% endif %}
 {% endblock %}
 {% block content %}
 {% set side_ad = literal_side_banner and post['category'] == 'journalism' %}
