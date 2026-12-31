@@ -7,7 +7,7 @@ from decimal import Decimal, InvalidOperation
 from xml.sax.saxutils import escape as xml_escape
 
 import requests
-from flask import Blueprint, Response, jsonify, make_response, redirect, render_template, request, session, url_for, abort
+from flask import Blueprint, Response, jsonify, make_response, redirect, render_template, request, session, url_for, abort, send_from_directory
 
 from database import get_db, using_postgres, IntegrityError, insert_and_get_id, db_transaction
 
@@ -997,12 +997,27 @@ def sitemap():
 
 @store_bp.route("/robots.txt")
 def robots():
-    resp = make_response(
-        "User-agent: *\nAllow: /\n\nSitemap: %s\n"
-        % url_for("store.sitemap", _external=True)
+    sitemap_urls = (
+        url_for("store.sitemap", _external=True),
+        url_for("sitemap_blog", _external=True),
+        url_for("sitemap_pages", _external=True),
     )
+    body = "User-agent: *\nAllow: /\n\n" + "".join(
+        "Sitemap: %s\n" % sitemap_url for sitemap_url in sitemap_urls
+    )
+    resp = make_response(body)
     resp.headers["Content-Type"] = "text/plain"
     return resp
+
+
+@store_bp.route("/indexnow-key.txt")
+def indexnow_key():
+    """Serve the IndexNow host ownership key from the site root."""
+    return send_from_directory(
+        os.path.dirname(os.path.abspath(__file__)),
+        "indexnow-key.txt",
+        mimetype="text/plain",
+    )
 
 
 @store_bp.route("/admin/store/preview")
