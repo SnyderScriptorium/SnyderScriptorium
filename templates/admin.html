@@ -45,7 +45,7 @@
 <div class="preview" style="margin-top:18px"><h3 class="section-title">Views by Post</h3><div id="analyticsPostViews" class="list"></div></div><p class="note" style="margin-top:18px">Visitor analytics are stored in the database and do not depend on browser storage.</p></section>
 </div></div>
 <script src="{{ url_for('static', filename='admin_targeted_fixes.js') }}"></script>
-<script src="{{ url_for('static', filename='admin_editor.js') }}"></script>
+<script src="{{ url_for('static', filename='admin_editor.js') }}?v=3"></script>
 <script src="{{ url_for('static', filename='blog_images.js') }}"></script>
 <script src="{{ url_for('static', filename='about_editor.js') }}"></script>
 <script src="{{ url_for('static', filename='admin_navigation.js') }}"></script>
@@ -454,6 +454,6 @@ let _rzW=window.innerWidth,_rzT=null;window.addEventListener('resize',()=>{if(wi
 function cabinetTag(p){return p.category==="curiosity"?(p.cabinet_section==="environmental"?" — Environmental":p.cabinet_section==="books"?" — Books":" — Miscellaneous"):""}function cat(c){return{journalism:"Journalism",curations:"Book Curations",reviews:"Book Reviews",curiosity:"Curiosity Cabinet",astrology:"Astrology",kwsnyderwriting:"K. W. Snyder Writing",kw_short_stories:"K. W. Snyder Writing — Short Stories",kw_poems:"K. W. Snyder Writing — Poems",kw_vignettes:"K. W. Snyder Writing — Vignettes"}[c]||"Site Page"}function esc(v){const d=document.createElement("div");d.textContent=v??"";return d.innerHTML}
 window.addEventListener("DOMContentLoaded",()=>{syncAccess();refreshCounts();loadDrafts();loadPublished();loadBooks();loadSiteSyncTokens();setupAdminPush();});
 </script>
-<script src="{{ url_for('static', filename='editor_toggles.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='editor_toggles.js') }}?v=3"></script>
 </body>
 </html>
