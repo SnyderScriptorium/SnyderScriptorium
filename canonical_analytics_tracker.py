@@ -3,7 +3,7 @@ import re
 import sys
 import uuid
 from flask import request, session, g
-from analytics_common import classify_path, traffic_source_label, is_spam_referrer
+from analytics_common import classify_path, traffic_source_label, is_spam_referrer, is_site_file
 from library_availability import writing_library_published
 from database import get_db
 from geo_lookup import lookup as geo_lookup
@@ -99,6 +99,8 @@ def _classify(path):
 def _is_trackable_page(path):
     """Return False for storefront assets/actions that are not page views."""
     path = path or '/'
+    if is_site_file(path):
+        return False
     if path.startswith('/store/image/'):
         return False
     if path in ('/store/subscribe', '/store/unsubscribe'):
