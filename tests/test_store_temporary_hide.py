@@ -92,6 +92,16 @@ def main():
         sitemap_text = sitemap.get_data(as_text=True)
         check('sitemap no longer lists store URLs', '/store' not in sitemap_text and FIXTURE_SLUG not in sitemap_text)
 
+        robots = client.get('/robots.txt')
+        robots_text = robots.get_data(as_text=True)
+        check('robots.txt lists all three current sitemaps',
+              robots.status_code == 200 and all(path in robots_text for path in (
+                  '/sitemap.xml', '/sitemap-blog.xml', '/sitemap-pages.xml')))
+        key_response = client.get('/indexnow-key.txt')
+        key_text = key_response.get_data(as_text=True).strip()
+        check('IndexNow host key is served from the site root',
+              key_response.status_code == 200 and len(key_text) == 32 and key_text.isalnum())
+
         check('books and orders remain in the database',
               count_rows('store_products') == products_before and count_rows('store_orders') == orders_before)
         shared.admin_session(client)
