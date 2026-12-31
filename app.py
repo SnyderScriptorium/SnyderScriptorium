@@ -256,23 +256,6 @@ def _eligible_banner_page():
             and request.endpoint in _BANNER_FOOTER_ENDPOINTS)
 
 
-# Slim 160x600 beside journalism articles, desktop only (her request, Dec 31).
-# Chrome and Edge send the window width. Firefox and Safari don't, so for them
-# a desktop (never a phone or tablet) user agent decides.
-_SIDE_BANNER_MIN_WIDTH = 1280
-
-
-def _wants_side_banner(width):
-    if width:
-        return width >= _SIDE_BANNER_MIN_WIDTH
-    agent = request.headers.get('User-Agent', '')
-    if any(token in agent for token in ('Mobi', 'Android', 'iPhone', 'iPad', 'Tablet')):
-        return False
-    if 'Firefox/' in agent:
-        return True
-    return 'Safari/' in agent and 'Version/' in agent
-
-
 @app.context_processor
 def literal_banner_footer():
     unit = None
@@ -296,7 +279,9 @@ def literal_banner_footer():
             unit = 'rectangle'
         if is_bookstore:
             top_unit = 'ads/mobile.html'
-        side = request.endpoint == 'view_post' and _wants_side_banner(width)
+        # Slim 160x600 in the column under the menu, halfway down every article. The page itself
+        # loads it only when the sidebar layout is showing (her request, Dec 31).
+        side = request.endpoint == 'view_post'
     return {'literal_footer_banner': unit, 'literal_top_banner': top_unit,
             'literal_side_banner': side}
 
@@ -307,8 +292,6 @@ def declare_banner_viewport_hint(response):
         response.headers['Accept-CH'] = _BANNER_WIDTH_HINT
         response.headers['Critical-CH'] = _BANNER_WIDTH_HINT
         response.vary.add(_BANNER_WIDTH_HINT)
-        if request.endpoint == 'view_post':
-            response.vary.add('User-Agent')
     return response
 
 

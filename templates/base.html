@@ -69,6 +69,7 @@
                 <button type="submit" aria-label="Search">&#8594;</button>
             </form>
         </details>
+        {% block rail_extra %}{% endblock %}
     </aside>
     <main class="site-main{% if request.endpoint == 'the_hearth' %} hearth-main{% endif %}" id="main-content">
         {% block content %}{% endblock %}
