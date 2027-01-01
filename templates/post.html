@@ -41,6 +41,15 @@
     {{ post['content']|safe }}
   </div>
 </article>
+{# Her 300x250 at the end of every article (her request, Dec 31). Skipped when the
+   footer is already that unit (screens under 320px), so one code is never used twice. #}
+{% if literal_footer_banner and literal_footer_banner != 'rectangle' %}
+<aside class="article-end-ad" aria-label="Article advertisement" style="clear:both;margin:40px auto 0;text-align:center;color:#5e5242">
+  <p style="margin:0 0 7px;font:600 11px/1.25 system-ui,sans-serif;text-transform:uppercase;letter-spacing:.12em">Advertisement</p>
+  {% include 'ads/rectangle.html' %}
+</aside>
+<style>.article-end-ad iframe{display:block;margin:auto;border:0}</style>
+{% endif %}
 {% endblock %}
 {% block rail_extra %}
 {% include 'ads/rail_side.html' %}
