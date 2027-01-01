@@ -70,7 +70,11 @@ class LiteralFooterTests(unittest.TestCase):
                     # Every article also carries the side unit; the page only
                     # loads it in the sidebar layout.
                     side = route.startswith('/blog/post/') or route == '/blog/journalism'
-                    self.assertEqual(r.data.count(b'https://bauval.org/22/'), 2 if side else 1,
+                    # Articles also end with the 300x250.
+                    article = route.startswith('/blog/post/')
+                    self.assertEqual(r.data.count(b'https://bauval.org/22/'), 1 + side + article,
+                                     (route, headers))
+                    self.assertEqual(r.data.count(b'https://bauval.org/22/deea84'), int(article),
                                      (route, headers))
                     self.assertIn(b'aria-label="Footer advertisement"', r.data, route)
                     self.assertIn(b'reader-support.js', r.data, route)
